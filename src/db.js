@@ -1,0 +1,247 @@
+const fs = require('fs');
+const path = require('path');
+
+// Ensure data directory exists
+const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'selfnote.db');
+const dbDir = path.dirname(dbPath);
+if (!fs.existsSync(dbDir)) {
+  fs.mkdirSync(dbDir, { recursive: true });
+}
+
+let DatabaseSync;
+try {
+  ({ DatabaseSync } = require('node:sqlite'));
+} catch (err) {
+  console.error('[DB] node:sqlite bulunamadı. Lütfen Node.js v22+ ve --experimental-sqlite bayrağı ile çalıştırın.');
+  throw err;
+}
+
+const db = new DatabaseSync(dbPath);
+
+// Enable WAL mode & foreign keys
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  PRAGMA foreign_keys = ON;
+`);
+
+// Initialize Database Tables
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    display_name TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    color TEXT DEFAULT '#3b82f6',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT,
+    category TEXT DEFAULT 'Genel',
+    priority TEXT DEFAULT 'medium', -- low, medium, high, urgent
+    due_date DATETIME,
+    is_completed INTEGER DEFAULT 0,
+    completed_at DATETIME,
+    is_starred INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS pages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL DEFAULT 'Yeni Sayfa',
+    position INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS blocks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    page_id INTEGER NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('note', 'list')),
+    title TEXT DEFAULT '',
+    content TEXT DEFAULT '',
+    position INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS tags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL COLLATE NOCASE,
+    color TEXT DEFAULT '#6366f1',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, name),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS task_tags (
+    task_id INTEGER NOT NULL,
+    tag_id INTEGER NOT NULL,
+    PRIMARY KEY (task_id, tag_id),
+    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+    FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_tasks_user_id ON tasks(user_id);
+  CREATE INDEX IF NOT EXISTS idx_tasks_is_completed ON tasks(is_completed);
+  CREATE INDEX IF NOT EXISTS idx_tasks_created_at ON tasks(created_at);
+  CREATE INDEX IF NOT EXISTS idx_pages_user_id ON pages(user_id);
+  CREATE INDEX IF NOT EXISTS idx_blocks_page_id ON blocks(page_id);
+  CREATE INDEX IF NOT EXISTS idx_tags_user_id ON tags(user_id);
+  CREATE INDEX IF NOT EXISTS idx_task_tags_task_id ON task_tags(task_id);
+  CREATE INDEX IF NOT EXISTS idx_task_tags_tag_id ON task_tags(tag_id);
+`);
+
+// Migration for older databases: link tasks to page blocks (nullable)
+try {
+  const tableInfo = db.prepare(`PRAGMA table_info(tasks)`).all();
+  if (!tableInfo.some(col => col.name === 'block_id')) {
+    db.exec(`ALTER TABLE tasks ADD COLUMN block_id INTEGER REFERENCES blocks(id) ON DELETE CASCADE`);
+    console.log('[DB] Migration: tasks.block_id kolonu eklendi.');
+  }
+} catch (err) {
+  console.error('[DB] Migration hatası:', err.message);
+}
+
+// Migration: free placement coordinates for frames (desktop-like drag & drop)
+try {
+  const blockInfo = db.prepare(`PRAGMA table_info(blocks)`).all();
+  if (!blockInfo.some(col => col.name === 'pos_x')) {
+    db.exec(`ALTER TABLE blocks ADD COLUMN pos_x INTEGER`);
+    console.log('[DB] Migration: blocks.pos_x kolonu eklendi.');
+  }
+  if (!blockInfo.some(col => col.name === 'pos_y')) {
+    db.exec(`ALTER TABLE blocks ADD COLUMN pos_y INTEGER`);
+    console.log('[DB] Migration: blocks.pos_y kolonu eklendi.');
+  }
+  if (!blockInfo.some(col => col.name === 'color')) {
+    db.exec(`ALTER TABLE blocks ADD COLUMN color TEXT`);
+    console.log('[DB] Migration: blocks.color kolonu eklendi.');
+  }
+  if (!blockInfo.some(col => col.name === 'font_size')) {
+    db.exec(`ALTER TABLE blocks ADD COLUMN font_size INTEGER`);
+    console.log('[DB] Migration: blocks.font_size kolonu eklendi.');
+  }
+  if (!blockInfo.some(col => col.name === 'is_bold')) {
+    db.exec(`ALTER TABLE blocks ADD COLUMN is_bold INTEGER DEFAULT 0`);
+    console.log('[DB] Migration: blocks.is_bold kolonu eklendi.');
+  }
+  if (!blockInfo.some(col => col.name === 'is_italic')) {
+    db.exec(`ALTER TABLE blocks ADD COLUMN is_italic INTEGER DEFAULT 0`);
+    console.log('[DB] Migration: blocks.is_italic kolonu eklendi.');
+  }
+  if (!blockInfo.some(col => col.name === 'width')) {
+    db.exec(`ALTER TABLE blocks ADD COLUMN width INTEGER`);
+    console.log('[DB] Migration: blocks.width kolonu eklendi.');
+  }
+  if (!blockInfo.some(col => col.name === 'height')) {
+    db.exec(`ALTER TABLE blocks ADD COLUMN height INTEGER`);
+    console.log('[DB] Migration: blocks.height kolonu eklendi.');
+  }
+  if (!blockInfo.some(col => col.name === 'columns')) {
+    db.exec(`ALTER TABLE blocks ADD COLUMN columns INTEGER DEFAULT 1`);
+    console.log('[DB] Migration: blocks.columns kolonu eklendi.');
+  }
+} catch (err) {
+  console.error('[DB] Migration hatası:', err.message);
+}
+
+// Migration: per-task text formatting (size / bold / italic)
+try {
+  const taskInfo = db.prepare(`PRAGMA table_info(tasks)`).all();
+  if (!taskInfo.some(col => col.name === 'font_size')) {
+    db.exec(`ALTER TABLE tasks ADD COLUMN font_size INTEGER`);
+    console.log('[DB] Migration: tasks.font_size kolonu eklendi.');
+  }
+  if (!taskInfo.some(col => col.name === 'is_bold')) {
+    db.exec(`ALTER TABLE tasks ADD COLUMN is_bold INTEGER DEFAULT 0`);
+    console.log('[DB] Migration: tasks.is_bold kolonu eklendi.');
+  }
+  if (!taskInfo.some(col => col.name === 'is_italic')) {
+    db.exec(`ALTER TABLE tasks ADD COLUMN is_italic INTEGER DEFAULT 0`);
+    console.log('[DB] Migration: tasks.is_italic kolonu eklendi.');
+  }
+  if (!taskInfo.some(col => col.name === 'parent_id')) {
+    db.exec(`ALTER TABLE tasks ADD COLUMN parent_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE`);
+    console.log('[DB] Migration: tasks.parent_id kolonu eklendi (alt görevler).');
+  }
+  if (!taskInfo.some(col => col.name === 'position')) {
+    db.exec(`ALTER TABLE tasks ADD COLUMN position INTEGER DEFAULT 0`);
+    // Mevcut görevlere oluşturma sırasına göre başlangıç position değeri ata
+    const existingTasks = db.prepare(
+      `SELECT id, block_id FROM tasks ORDER BY block_id ASC, is_completed ASC, created_at ASC, id ASC`
+    ).all();
+    const counters = new Map();
+    const updStmt = db.prepare(`UPDATE tasks SET position = ? WHERE id = ?`);
+    for (const row of existingTasks) {
+      const key = row.block_id === null ? 'null' : String(row.block_id);
+      const nextPos = counters.get(key) || 0;
+      updStmt.run(nextPos, row.id);
+      counters.set(key, nextPos + 1);
+    }
+    console.log('[DB] Migration: tasks.position kolonu eklendi (görev sıralama).');
+  }
+} catch (err) {
+  console.error('[DB] Migration hatası:', err.message);
+}
+
+// Migration: tag ordering position (tags.position)
+try {
+  const tagInfo = db.prepare(`PRAGMA table_info(tags)`).all();
+  if (!tagInfo.some(col => col.name === 'position')) {
+    db.exec(`ALTER TABLE tags ADD COLUMN position INTEGER DEFAULT 0`);
+    const existingTags = db.prepare(
+      `SELECT id, user_id FROM tags ORDER BY user_id ASC, name COLLATE NOCASE ASC, id ASC`
+    ).all();
+    const counters = new Map();
+    const updStmt = db.prepare(`UPDATE tags SET position = ? WHERE id = ?`);
+    for (const row of existingTags) {
+      const nextPos = counters.get(row.user_id) || 0;
+      updStmt.run(nextPos, row.id);
+      counters.set(row.user_id, nextPos + 1);
+    }
+    console.log('[DB] Migration: tags.position kolonu eklendi (etiket sıralama).');
+  }
+} catch (err) {
+  console.error('[DB] Migration hatası:', err.message);
+}
+
+module.exports = {
+  db,
+  // Helper wrappers
+  queryOne(sql, ...params) {
+    const stmt = db.prepare(sql);
+    return stmt.get(...params);
+  },
+  queryAll(sql, ...params) {
+    const stmt = db.prepare(sql);
+    return stmt.all(...params);
+  },
+  execute(sql, ...params) {
+    const stmt = db.prepare(sql);
+    const result = stmt.run(...params);
+    return {
+      changes: result.changes,
+      lastInsertRowid: Number(result.lastInsertRowid)
+    };
+  }
+};

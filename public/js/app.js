@@ -1,0 +1,621 @@
+/**
+ * SelfNote Main Application Logic
+ */
+document.addEventListener('DOMContentLoaded', () => {
+  // App State
+  const state = {
+    user: null,
+    categories: [],
+    tags: [],
+    modalTags: [],
+    theme: localStorage.getItem('selfnote_theme') || 'dark',
+    categoryColorMap: {}
+  };
+
+  // Elements - Screens
+  const authScreen = document.getElementById('auth-screen');
+  const appScreen = document.getElementById('app-screen');
+
+  // Elements - Auth
+  const tabLoginBtn = document.getElementById('tab-login-btn');
+  const tabRegisterBtn = document.getElementById('tab-register-btn');
+  const loginForm = document.getElementById('login-form');
+  const registerForm = document.getElementById('register-form');
+  const loginUsernameInput = document.getElementById('login-username');
+  const loginPasswordInput = document.getElementById('login-password');
+  const regDisplayNameInput = document.getElementById('reg-displayName');
+  const regUsernameInput = document.getElementById('reg-username');
+  const regPasswordInput = document.getElementById('reg-password');
+  const logoutBtn = document.getElementById('logout-btn');
+  const userAvatar = document.getElementById('user-avatar');
+  const userDisplayName = document.getElementById('user-display-name');
+
+  // Elements - Theme & Actions
+  const themeToggleBtn = document.getElementById('theme-toggle-btn');
+  const exportBtn = document.getElementById('export-btn');
+  const importBtn = document.getElementById('import-btn');
+
+  // Elements - Import Modal
+  const importModal = document.getElementById('import-modal');
+  const importForm = document.getElementById('import-form');
+  const closeImportModalBtn = document.getElementById('close-import-modal-btn');
+  const cancelImportModalBtn = document.getElementById('cancel-import-modal-btn');
+  const importDropzone = document.getElementById('import-dropzone');
+  const importFileInput = document.getElementById('import-file-input');
+  const importFileName = document.getElementById('import-file-name');
+  const importPreview = document.getElementById('import-preview');
+  const submitImportBtn = document.getElementById('submit-import-btn');
+  let parsedImportData = null;
+
+  // Elements - Task Modal (Sayfalar -> çerçeveye görev ekleme için paylaşılan)
+  const taskModal = document.getElementById('task-modal');
+  const taskModalForm = document.getElementById('task-modal-form');
+  const closeModalBtn = document.getElementById('close-modal-btn');
+  const cancelModalBtn = document.getElementById('cancel-modal-btn');
+  const modalTaskId = document.getElementById('modal-task-id');
+  const modalTaskTitle = document.getElementById('modal-task-title');
+  const modalTaskDesc = document.getElementById('modal-task-desc');
+  const modalTaskCategory = document.getElementById('modal-task-category');
+  const modalTaskPriority = document.getElementById('modal-task-priority');
+  const modalTaskDue = document.getElementById('modal-task-due');
+  const modalTaskStarred = document.getElementById('modal-task-starred');
+  const btnNewCategory = document.getElementById('btn-new-category');
+  const modalTagBox = document.getElementById('modal-tag-box');
+  const modalTagChips = document.getElementById('modal-tag-chips');
+  const modalTagInput = document.getElementById('modal-task-tag-input');
+  const modalTagSuggestions = document.getElementById('modal-tag-suggestions');
+
+  // Elements - Category Modal
+  const categoryModal = document.getElementById('category-modal');
+  const categoryForm = document.getElementById('category-form');
+  const closeCatModalBtn = document.getElementById('close-cat-modal-btn');
+  const cancelCatModalBtn = document.getElementById('cancel-cat-modal-btn');
+  const newCatName = document.getElementById('new-cat-name');
+
+  // Apply Initial Theme
+  document.documentElement.setAttribute('data-theme', state.theme);
+
+  // ==========================================
+  // Initialization & Auth Flow
+  // ==========================================
+  async function init() {
+    setupEventListeners();
+
+    const token = API.getToken();
+    if (!token) {
+      showAuthScreen();
+      return;
+    }
+
+    try {
+      const data = await API.getMe();
+      if (data.user) {
+        state.user = data.user;
+        showAppScreen();
+        await loadInitialData();
+      } else {
+        showAuthScreen();
+      }
+    } catch (err) {
+      showAuthScreen();
+    }
+  }
+
+  function showAuthScreen() {
+    authScreen.classList.remove('hidden');
+    appScreen.classList.add('hidden');
+    loginUsernameInput.focus();
+  }
+
+  function showAppScreen() {
+    authScreen.classList.add('hidden');
+    appScreen.classList.remove('hidden');
+
+    if (state.user) {
+      const name = state.user.display_name || state.user.username;
+      userDisplayName.textContent = name;
+      userAvatar.textContent = name.charAt(0).toUpperCase();
+    }
+
+    // Pages modülünü haberdar et (giriş başarılı)
+    window.dispatchEvent(new CustomEvent('auth:success'));
+  }
+
+  // ==========================================
+  // Data Loading
+  // ==========================================
+  async function loadInitialData() {
+    await Promise.all([loadCategories(), loadModalTags()]);
+  }
+
+  async function loadModalTags() {
+    try {
+      const data = await API.getTags();
+      state.tags = data.tags || [];
+      renderModalTagSuggestions();
+    } catch (err) {
+      console.error('Etiketler alınamadı:', err);
+    }
+  }
+
+  function cleanTagName(raw) {
+    return String(raw || '').trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 40).trim();
+  }
+
+  function addModalTag(raw) {
+    const parts = String(raw || '').split(',');
+    let added = false;
+    for (const part of parts) {
+      const name = cleanTagName(part);
+      if (!name) continue;
+      if (!state.modalTags.some(t => t.toLowerCase() === name.toLowerCase())) {
+        state.modalTags.push(name);
+        added = true;
+      }
+    }
+    if (added) {
+      renderModalTagChips();
+      renderModalTagSuggestions();
+    }
+  }
+
+  function removeModalTag(name) {
+    state.modalTags = state.modalTags.filter(t => t.toLowerCase() !== String(name || '').toLowerCase());
+    renderModalTagChips();
+    renderModalTagSuggestions();
+  }
+
+  function renderModalTagChips() {
+    if (!modalTagChips) return;
+    modalTagChips.innerHTML = '';
+    state.modalTags.forEach(name => {
+      const existing = state.tags.find(t => t.name.toLowerCase() === name.toLowerCase());
+      const color = (existing && existing.color) || '#6366f1';
+      const chip = document.createElement('span');
+      chip.className = 'modal-tag-chip';
+      chip.style.setProperty('--tag-color', color);
+      chip.innerHTML = `#${UI.escapeHtml(name)} <button type="button" class="modal-tag-chip-rm" data-tag="${UI.escapeHtml(name)}" title="Kaldır">×</button>`;
+      modalTagChips.appendChild(chip);
+    });
+  }
+
+  function renderModalTagSuggestions() {
+    if (!modalTagSuggestions) return;
+    modalTagSuggestions.innerHTML = '';
+    const available = state.tags.filter(
+      tg => !state.modalTags.some(m => m.toLowerCase() === tg.name.toLowerCase())
+    );
+    if (!available.length) return;
+
+    const label = document.createElement('span');
+    label.className = 'modal-tag-sug-label';
+    label.textContent = 'Mevcut etiketler:';
+    modalTagSuggestions.appendChild(label);
+
+    available.forEach(tg => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'modal-tag-sug-btn';
+      btn.dataset.tag = tg.name;
+      btn.style.setProperty('--tag-color', tg.color || '#6366f1');
+      btn.textContent = `+ #${tg.name}`;
+      modalTagSuggestions.appendChild(btn);
+    });
+  }
+
+  async function loadCategories() {
+    try {
+      const data = await API.getCategories();
+      state.categories = data.categories || [];
+      state.categoryColorMap = {};
+
+      modalTaskCategory.innerHTML = '';
+
+      state.categories.forEach(cat => {
+        state.categoryColorMap[cat.name] = cat.color;
+
+        const opt = document.createElement('option');
+        opt.value = cat.name;
+        opt.textContent = cat.name;
+        modalTaskCategory.appendChild(opt);
+      });
+
+      // Sayfalar modülündeki çerçeve kategori seçicilerini de güncelle
+      window.dispatchEvent(new CustomEvent('categories:updated'));
+    } catch (err) {
+      console.error('Kategoriler alınamadı:', err);
+    }
+  }
+
+  // ==========================================
+  // Event Listeners Setup
+  // ==========================================
+  function setupEventListeners() {
+    // Auth Tabs
+    tabLoginBtn.addEventListener('click', () => {
+      tabLoginBtn.classList.add('active');
+      tabRegisterBtn.classList.remove('active');
+      loginForm.classList.remove('hidden');
+      registerForm.classList.add('hidden');
+    });
+
+    tabRegisterBtn.addEventListener('click', () => {
+      tabRegisterBtn.classList.add('active');
+      tabLoginBtn.classList.remove('active');
+      registerForm.classList.remove('hidden');
+      loginForm.classList.add('hidden');
+    });
+
+    // Login Form Submit
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = loginUsernameInput.value.trim();
+      const password = loginPasswordInput.value;
+
+      try {
+        const res = await API.login(username, password);
+        state.user = res.user;
+        showAppScreen();
+        await loadInitialData();
+        UI.showToast(`Hoş geldin, ${res.user.display_name}!`, 'success');
+        loginForm.reset();
+      } catch (err) {
+        UI.showToast(err.message, 'error');
+      }
+    });
+
+    // Register Form Submit
+    registerForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = regUsernameInput.value.trim();
+      const password = regPasswordInput.value;
+      const displayName = regDisplayNameInput.value.trim();
+
+      try {
+        const res = await API.register(username, password, displayName);
+        state.user = res.user;
+        showAppScreen();
+        await loadInitialData();
+        UI.showToast('Hesabınız başarıyla oluşturuldu! 🎉', 'success');
+        registerForm.reset();
+      } catch (err) {
+        UI.showToast(err.message, 'error');
+      }
+    });
+
+    // Logout
+    logoutBtn.addEventListener('click', () => {
+      API.clearSession();
+      state.user = null;
+      window.dispatchEvent(new CustomEvent('auth:logout'));
+      showAuthScreen();
+      UI.showToast('Başarıyla çıkış yapıldı.', 'info');
+    });
+
+    // Theme Toggle
+    themeToggleBtn.addEventListener('click', () => {
+      const newTheme = state.theme === 'dark' ? 'light' : 'dark';
+      state.theme = newTheme;
+      document.documentElement.setAttribute('data-theme', newTheme);
+      localStorage.setItem('selfnote_theme', newTheme);
+    });
+
+    // Export Data (Backup)
+    exportBtn.addEventListener('click', () => {
+      window.location.href = API.getExportUrl();
+      UI.showToast('Yedekleme dosyası indiriliyor...', 'info');
+    });
+
+    // Import Data (Backup Restore)
+    function resetImportModal() {
+      parsedImportData = null;
+      if (importForm) importForm.reset();
+      if (importFileInput) importFileInput.value = '';
+      if (importFileName) {
+        importFileName.textContent = '';
+        importFileName.classList.add('hidden');
+      }
+      if (importPreview) {
+        importPreview.innerHTML = '';
+        importPreview.classList.add('hidden');
+      }
+      if (submitImportBtn) {
+        submitImportBtn.disabled = true;
+        submitImportBtn.textContent = 'İçe Aktar';
+      }
+      if (importModal) {
+        importModal.querySelectorAll('.import-radio-opt').forEach(opt => {
+          const r = opt.querySelector('input[type="radio"]');
+          opt.classList.toggle('checked', !!(r && r.checked));
+        });
+      }
+    }
+
+    function openImportModal() {
+      if (!importModal) return;
+      resetImportModal();
+      importModal.classList.remove('hidden');
+    }
+
+    function closeImportModal() {
+      if (!importModal) return;
+      importModal.classList.add('hidden');
+      resetImportModal();
+    }
+
+    function handleImportFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const json = JSON.parse(String(reader.result || ''));
+          const validKeys = ['pages', 'blocks', 'tasks', 'categories', 'tags'];
+          if (!json || typeof json !== 'object' || !validKeys.some(k => Array.isArray(json[k]))) {
+            throw new Error('Bu dosya geçerli bir SelfNote yedeği değil.');
+          }
+          parsedImportData = json;
+
+          const pCount = Array.isArray(json.pages) ? json.pages.length : 0;
+          const bCount = Array.isArray(json.blocks) ? json.blocks.length : 0;
+          const tCount = Array.isArray(json.tasks) ? json.tasks.length : 0;
+          const tgCount = Array.isArray(json.tags) ? json.tags.length : 0;
+          const exportedLabel = json.exportedAt ? UI.formatDate(json.exportedAt) : 'Bilinmiyor';
+
+          if (importFileName) {
+            importFileName.textContent = `✔ ${file.name}`;
+            importFileName.classList.remove('hidden');
+          }
+          if (importPreview) {
+            importPreview.innerHTML = `
+              <div class="import-preview-title">Yedek İçeriği Önizlemesi</div>
+              <div class="import-preview-stats">
+                <span>📄 <strong>${pCount}</strong> Sayfa</span>
+                <span>🧱 <strong>${bCount}</strong> Çerçeve</span>
+                <span>☑️ <strong>${tCount}</strong> Görev</span>
+                <span>🏷️ <strong>${tgCount}</strong> Etiket</span>
+              </div>
+              <div class="import-preview-meta">
+                Yedek tarihi: ${UI.escapeHtml(exportedLabel)}${json.user ? ` • Kullanıcı: ${UI.escapeHtml(json.user)}` : ''}
+              </div>
+            `;
+            importPreview.classList.remove('hidden');
+          }
+          if (submitImportBtn) submitImportBtn.disabled = false;
+        } catch (err) {
+          parsedImportData = null;
+          if (importPreview) importPreview.classList.add('hidden');
+          if (submitImportBtn) submitImportBtn.disabled = true;
+          UI.showToast(err.message || 'JSON dosyası okunamadı.', 'error');
+        }
+      };
+      reader.onerror = () => UI.showToast('Dosya okunurken hata oluştu.', 'error');
+      reader.readAsText(file, 'utf-8');
+    }
+
+    if (importBtn) {
+      importBtn.addEventListener('click', openImportModal);
+    }
+    if (closeImportModalBtn) {
+      closeImportModalBtn.addEventListener('click', closeImportModal);
+    }
+    if (cancelImportModalBtn) {
+      cancelImportModalBtn.addEventListener('click', closeImportModal);
+    }
+    if (importModal) {
+      importModal.addEventListener('click', (e) => {
+        if (e.target === importModal) closeImportModal();
+      });
+      importModal.addEventListener('change', (e) => {
+        if (e.target && e.target.name === 'importMode') {
+          importModal.querySelectorAll('.import-radio-opt').forEach(opt => {
+            const r = opt.querySelector('input[type="radio"]');
+            opt.classList.toggle('checked', !!(r && r.checked));
+          });
+        }
+      });
+    }
+    if (importDropzone && importFileInput) {
+      importDropzone.addEventListener('click', () => importFileInput.click());
+      importFileInput.addEventListener('change', () => {
+        if (importFileInput.files && importFileInput.files[0]) {
+          handleImportFile(importFileInput.files[0]);
+        }
+      });
+      importDropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        importDropzone.classList.add('dragover');
+      });
+      importDropzone.addEventListener('dragleave', () => {
+        importDropzone.classList.remove('dragover');
+      });
+      importDropzone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        importDropzone.classList.remove('dragover');
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) handleImportFile(file);
+      });
+    }
+    if (importForm) {
+      importForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!parsedImportData) {
+          UI.showToast('Lütfen önce geçerli bir JSON yedek dosyası seçin.', 'error');
+          return;
+        }
+        const selectedMode = (importForm.querySelector('input[name="importMode"]:checked') || {}).value || 'merge';
+        if (selectedMode === 'replace') {
+          const ok = await UI.confirmAction({
+            title: 'Tüm Verileri Silip Geri Yükle',
+            message: 'Mevcut tüm sayfalarınız, çerçeveleriniz, görevleriniz ve etiketleriniz silinip yedek geri yüklenecek. Emin misiniz?',
+            confirmText: 'Evet, Geri Yükle'
+          });
+          if (!ok) return;
+        }
+
+        if (submitImportBtn) {
+          submitImportBtn.disabled = true;
+          submitImportBtn.textContent = 'Yükleniyor...';
+        }
+
+        try {
+          const res = await API.importBackup(parsedImportData, selectedMode);
+          closeImportModal();
+          await loadInitialData();
+          window.dispatchEvent(new CustomEvent('pages:reload-all', {
+            detail: { selectPageId: res.firstPageId || null }
+          }));
+          UI.showToast(`✅ ${res.message}`, 'success');
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+          if (submitImportBtn) {
+            submitImportBtn.disabled = false;
+            submitImportBtn.textContent = 'İçe Aktar';
+          }
+        }
+      });
+    }
+
+    // Modal etiket girişi: Enter / virgül ile çip ekle, Backspace ile son çipi sil
+    if (modalTagBox && modalTagInput) {
+      modalTagBox.addEventListener('click', (e) => {
+        const rm = e.target.closest('.modal-tag-chip-rm');
+        if (rm) {
+          removeModalTag(rm.dataset.tag);
+          return;
+        }
+        modalTagInput.focus();
+      });
+
+      modalTagInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ',') {
+          e.preventDefault();
+          if (modalTagInput.value.trim()) {
+            addModalTag(modalTagInput.value);
+            modalTagInput.value = '';
+          }
+        } else if (e.key === 'Backspace' && !modalTagInput.value && state.modalTags.length > 0) {
+          state.modalTags.pop();
+          renderModalTagChips();
+          renderModalTagSuggestions();
+        }
+      });
+
+      modalTagInput.addEventListener('blur', () => {
+        if (modalTagInput.value.trim()) {
+          addModalTag(modalTagInput.value);
+          modalTagInput.value = '';
+        }
+      });
+    }
+
+    if (modalTagSuggestions) {
+      modalTagSuggestions.addEventListener('click', (e) => {
+        const btn = e.target.closest('.modal-tag-sug-btn');
+        if (!btn) return;
+        addModalTag(btn.dataset.tag);
+        if (modalTagInput) modalTagInput.focus();
+      });
+    }
+
+    window.addEventListener('taskmodal:opened', async () => {
+      state.modalTags = [];
+      if (modalTagInput) modalTagInput.value = '';
+      renderModalTagChips();
+      await loadModalTags();
+    });
+
+    // Task Modal Save (Sayfalar → çerçeveye görev ekleme)
+    // form.dataset.blockId set edilmişse görev o çerçeveye eklenir
+    taskModalForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (modalTagInput && modalTagInput.value.trim()) {
+        addModalTag(modalTagInput.value);
+        modalTagInput.value = '';
+      }
+
+      const title = modalTaskTitle.value.trim();
+      const description = modalTaskDesc.value.trim();
+      const category = modalTaskCategory.value;
+      const priority = modalTaskPriority.value;
+      const due_date = modalTaskDue.value || null;
+      const is_starred = modalTaskStarred.checked ? 1 : 0;
+      const tags = [...state.modalTags];
+
+      if (!title) return;
+
+      const blockId = taskModalForm.dataset.blockId || undefined;
+
+      try {
+        await API.createTask({ title, description, category, priority, due_date, is_starred, block_id: blockId, tags });
+        UI.showToast('Yeni görev eklendi! 🎉', 'success');
+        taskModalForm.dataset.blockId = '';
+        state.modalTags = [];
+        renderModalTagChips();
+        closeTaskModal();
+        // Sayfalar modülü aktif sayfayı yeniden yükler
+        window.dispatchEvent(new CustomEvent('pages:refresh'));
+      } catch (err) {
+        UI.showToast(err.message, 'error');
+      }
+    });
+
+    // Close Modal Events
+    closeModalBtn.addEventListener('click', closeTaskModal);
+    cancelModalBtn.addEventListener('click', closeTaskModal);
+    taskModal.addEventListener('click', (e) => {
+      if (e.target === taskModal) closeTaskModal();
+    });
+
+    // Category Modal Events
+    btnNewCategory.addEventListener('click', () => {
+      categoryModal.classList.remove('hidden');
+      newCatName.value = '';
+      newCatName.focus();
+    });
+
+    closeCatModalBtn.addEventListener('click', () => categoryModal.classList.add('hidden'));
+    cancelCatModalBtn.addEventListener('click', () => categoryModal.classList.add('hidden'));
+
+    categoryForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = newCatName.value.trim();
+      const color = (document.querySelector('input[name="catColor"]:checked') || {}).value || '#3b82f6';
+
+      if (!name) return;
+
+      try {
+        await API.addCategory(name, color);
+        UI.showToast(`"${name}" kategorisi eklendi.`, 'success');
+        categoryModal.classList.add('hidden');
+        await loadCategories();
+        modalTaskCategory.value = name;
+      } catch (err) {
+        UI.showToast(err.message, 'error');
+      }
+    });
+
+    // Keyboard Shortcuts (Esc closes modal)
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeTaskModal();
+        categoryModal.classList.add('hidden');
+        if (importModal && !importModal.classList.contains('hidden')) {
+          closeImportModal();
+        }
+      }
+    });
+
+    // Token Expired Event Handler
+    window.addEventListener('auth:expired', () => {
+      showAuthScreen();
+      UI.showToast('Oturum süresi doldu, lütfen tekrar giriş yapın.', 'error');
+    });
+  }
+
+  function closeTaskModal() {
+    taskModal.classList.add('hidden');
+  }
+
+  // Start the App
+  init();
+});

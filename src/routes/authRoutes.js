@@ -1,0 +1,195 @@
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const { queryOne, queryAll, execute } = require('../db');
+const { authenticateToken, JWT_SECRET } = require('../middleware/auth');
+
+const router = express.Router();
+
+// Generate JWT token helper (valid for 30 days)
+function generateToken(user) {
+  return jwt.sign(
+    {
+      id: user.id,
+      username: user.username,
+      displayName: user.display_name || user.username
+    },
+    JWT_SECRET,
+    { expiresIn: '30d' }
+  );
+}
+
+// POST /api/auth/register
+router.post('/register', async (req, res) => {
+  try {
+    const { username, password, displayName } = req.body;
+
+    if (!username || typeof username !== 'string' || username.trim().length < 3) {
+      return res.status(400).json({ success: false, error: 'Kullanıcı adı en az 3 karakter olmalıdır.' });
+    }
+
+    if (!password || typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({ success: false, error: 'Şifre en az 6 karakter olmalıdır.' });
+    }
+
+    const cleanUsername = username.trim().toLowerCase();
+
+    // Check if username already exists
+    const existing = queryOne('SELECT id FROM users WHERE LOWER(username) = ?', cleanUsername);
+    if (existing) {
+      return res.status(400).json({ success: false, error: 'Bu kullanıcı adı zaten kullanılıyor.' });
+    }
+
+    // Hash password
+    const saltRounds = 10;
+    const passwordHash = await bcrypt.hash(password, saltRounds);
+
+    const result = execute(
+      'INSERT INTO users (username, password_hash, display_name) VALUES (?, ?, ?)',
+      cleanUsername,
+      passwordHash,
+      displayName ? displayName.trim() : cleanUsername
+    );
+
+    const newUserId = result.lastInsertRowid;
+
+    // Create default categories
+    const defaultCategories = [
+      { name: 'Kişisel', color: '#10b981' },
+      { name: 'İş', color: '#3b82f6' },
+      { name: 'Çalışma', color: '#8b5cf6' },
+      { name: 'Alışveriş', color: '#f59e0b' }
+    ];
+
+    for (const cat of defaultCategories) {
+      execute(
+        'INSERT INTO categories (user_id, name, color) VALUES (?, ?, ?)',
+        newUserId,
+        cat.name,
+        cat.color
+      );
+    }
+
+    // Create a welcoming first task
+    const nowIso = new Date().toISOString();
+    execute(
+      `INSERT INTO tasks (user_id, title, description, category, priority, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      newUserId,
+      'SelfNote\'a Hoş Geldiniz! 🎉',
+      'Bu örnek bir görevdir. Görevi tamamlamak için solundaki daireye tıklayıp tik atabilirsiniz. Tamamladığınız an saati kaydedilecektir!',
+      'Kişisel',
+      'high',
+      nowIso
+    );
+
+    const user = {
+      id: newUserId,
+      username: cleanUsername,
+      display_name: displayName ? displayName.trim() : cleanUsername
+    };
+
+    const token = generateToken(user);
+
+    return res.status(201).json({
+      success: true,
+      message: 'Kayıt başarılı!',
+      token,
+      user
+    });
+  } catch (err) {
+    console.error('Register error:', err);
+    return res.status(500).json({ success: false, error: 'Sunucu hatası: Kayıt oluşturulamadı.' });
+  }
+});
+
+// POST /api/auth/login
+router.post('/login', async (req, res) => {
+  try {
+    const { username, password } = req.body;
+
+    if (!username || !password) {
+      return res.status(400).json({ success: false, error: 'Kullanıcı adı ve şifre gereklidir.' });
+    }
+
+    const cleanUsername = username.trim().toLowerCase();
+    const user = queryOne('SELECT * FROM users WHERE LOWER(username) = ?', cleanUsername);
+
+    if (!user) {
+      return res.status(401).json({ success: false, error: 'Kullanıcı adı veya şifre hatalı.' });
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password_hash);
+    if (!isMatch) {
+      return res.status(401).json({ success: false, error: 'Kullanıcı adı veya şifre hatalı.' });
+    }
+
+    const userData = {
+      id: user.id,
+      username: user.username,
+      display_name: user.display_name || user.username
+    };
+
+    const token = generateToken(userData);
+
+    return res.json({
+      success: true,
+      message: 'Giriş başarılı!',
+      token,
+      user: userData
+    });
+  } catch (err) {
+    console.error('Login error:', err);
+    return res.status(500).json({ success: false, error: 'Sunucu hatası: Giriş yapılamadı.' });
+  }
+});
+
+// GET /api/auth/me
+router.get('/me', authenticateToken, (req, res) => {
+  try {
+    const user = queryOne(
+      'SELECT id, username, display_name, created_at FROM users WHERE id = ?',
+      req.user.id
+    );
+
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Kullanıcı bulunamadı.' });
+    }
+
+    return res.json({ success: true, user });
+  } catch (err) {
+    console.error('Me error:', err);
+    return res.status(500).json({ success: false, error: 'Kullanıcı bilgisi alınamadı.' });
+  }
+});
+
+// PUT /api/auth/change-password
+router.put('/change-password', authenticateToken, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+
+    if (!currentPassword || !newPassword || newPassword.length < 6) {
+      return res.status(400).json({ success: false, error: 'Yeni şifre en az 6 karakter olmalıdır.' });
+    }
+
+    const user = queryOne('SELECT password_hash FROM users WHERE id = ?', req.user.id);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Kullanıcı bulunamadı.' });
+    }
+
+    const isMatch = await bcrypt.compare(currentPassword, user.password_hash);
+    if (!isMatch) {
+      return res.status(400).json({ success: false, error: 'Mevcut şifreniz hatalı.' });
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    execute('UPDATE users SET password_hash = ? WHERE id = ?', newHash, req.user.id);
+
+    return res.json({ success: true, message: 'Şifreniz başarıyla güncellendi.' });
+  } catch (err) {
+    console.error('Change password error:', err);
+    return res.status(500).json({ success: false, error: 'Şifre güncellenemedi.' });
+  }
+});
+
+module.exports = router;

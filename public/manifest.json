@@ -1,0 +1,21 @@
+{
+  "name": "SelfNote - Kişisel Görev & Not",
+  "short_name": "SelfNote",
+  "description": "Kişisel web tabanlı not ve görev takip uygulaması. Her cihazdan erişilebilir, bitirme saati takipli.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0f19",
+  "theme_color": "#6366f1",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512' fill='%236366f1'><rect width='512' height='512' rx='128' fill='%230f172a'/><path d='M160 270l60 60 140-140' stroke='%236366f1' stroke-width='48' stroke-linecap='round' stroke-linejoin='round' fill='none'/></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512' fill='%236366f1'><rect width='512' height='512' rx='128' fill='%230f172a'/><path d='M160 270l60 60 140-140' stroke='%236366f1' stroke-width='48' stroke-linecap='round' stroke-linejoin='round' fill='none'/></svg>",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}

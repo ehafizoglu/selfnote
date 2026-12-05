@@ -1,0 +1,3617 @@
+﻿/**
+ * SelfNote Pages Modülü (Sayfalar & Çerçeveler)
+ * - Kullanıcı birden fazla "Sayfa" oluşturabilir.
+ * - Her sayfa bir SERBEST TUVVALDIR: çerçeveler (bloklar) Windows masaüstü
+ *   ikonları gibi istenilen yere SÜRÜKLE-BIRAK ile yerleştirilir (pos_x / pos_y).
+ *   • Not çerçevesi: otomatik kaydeden serbest metin alanı.
+ *   • Görev Listesi çerçevesi: sıralı mini görev listesi (tik atınca tamamlanma saati kaydedilir!).
+ * - "⤢ Otomatik Diz" butonu çerçeveleri grid düzenine toparlarken,
+ *   kullanıcının sürüklediği konumlar kaydedilir ve sayfa yenilendiğinde korunur.
+ * - Yazı biçimi: her mini görev için "Aa" paleti (boyut / kalın / italik),
+ *   ayrıca sayfadaki TÜM görevlere tek tıkla biçim veren "Tüm Görevlerin Biçimi" aracı.
+ */
+const Pages = (() => {
+  const ACTIVE_PAGE_KEY = 'selfnote_active_page';
+  const TAG_MODE_KEY = 'selfnote_tag_mode';
+  const SIDEBAR_MODE_KEY = 'selfnote_sidebar_mode';
+
+  // Varsayılan grid yerleşimi (dinamik: ekran genişliğine göre hesaplanır)
+  const GRID = { cols: 3, frameW: 460, colW: 484, rowH: 390, gap: 24, margin: 20 };
+
+  const savedSidebarMode = localStorage.getItem(SIDEBAR_MODE_KEY);
+  const state = {
+    pages: [],
+    activeId: null,
+    activePage: null,
+    blocks: [],
+    categories: [],
+    tags: [],
+    selectedTags: [],
+    tagMode: localStorage.getItem(TAG_MODE_KEY) === 'OR' ? 'OR' : 'AND',
+    sidebarMode: ['pinned', 'auto', 'closed'].includes(savedSidebarMode) ? savedSidebarMode : 'pinned',
+    sidebarOverlayOpen: false,
+    pageSearch: '',
+    frameSearch: {}
+  };
+
+  let els = null;
+  const saveTimers = {};
+
+  // ==========================================
+  // Helpers
+  // ==========================================
+  function debounce(key, fn, ms = 700) {
+    clearTimeout(saveTimers[key]);
+    saveTimers[key] = setTimeout(fn, ms);
+  }
+
+  function setSaveHint(frame, text) {
+    const hint = frame.querySelector('.save-hint');
+    if (!hint) return;
+    hint.textContent = text;
+    hint.classList.toggle('visible', !!text);
+    if (text) {
+      clearTimeout(saveTimers[`hint_${frame.dataset.id}`]);
+      saveTimers[`hint_${frame.dataset.id}`] = setTimeout(() => {
+        hint.classList.remove('visible');
+      }, 1600);
+    }
+  }
+
+  // Açık olan tüm paletleri kapatır (except hariç)
+  function closeAllPalettes(except = null) {
+    els.blocksList.querySelectorAll('.color-palette, .mini-format-palette, .mini-tag-palette, .block-format-palette, .columns-palette').forEach(p => {
+      if (p !== except) p.classList.add('hidden');
+    });
+    if (els.formatAllPalette && els.formatAllPalette !== except) els.formatAllPalette.classList.add('hidden');
+  }
+
+  function defaultPos(index) {
+    const col = index % GRID.cols;
+    const row = Math.floor(index / GRID.cols);
+    return {
+      x: GRID.margin + col * GRID.colW,
+      y: GRID.margin + row * GRID.rowH
+    };
+  }
+
+  // Ekran genişliğine göre optimum çerçeve boyutu / sütun sayısını hesapla
+  function computeGrid() {
+    const canvasW = els.blocksList.clientWidth || 1000;
+    const usable = canvasW - GRID.margin * 2;
+
+    let cols = 3;
+    let frameW = 380;
+    do {
+      frameW = Math.floor((usable - GRID.gap * (cols - 1)) / cols);
+      if (frameW >= 360 || cols === 1) break; // çerçeve daralmaya devam edemesin
+      cols--;
+    } while (cols > 1);
+
+    GRID.cols = cols;
+    GRID.frameW = Math.max(280, Math.min(frameW, 620));
+    GRID.colW = GRID.frameW + GRID.gap;
+  }
+
+  // Tuvalin, görünen ekranı da doldurup içeriğe göre dikey + yatay büyümesini sağla
+  function updateCanvasHeight() {
+    const canvasTop = els.blocksList.getBoundingClientRect().top;
+    const viewportMin = canvasTop > 0 ? window.innerHeight - canvasTop - 30 : 420;
+    let maxBottom = viewportMin;
+    let maxRight = 0;
+
+    els.blocksList.querySelectorAll('.block-frame').forEach(f => {
+      const bottom = f.offsetTop + f.offsetHeight + 40;
+      const right = f.offsetLeft + f.offsetWidth + 48;
+      if (bottom > maxBottom) maxBottom = bottom;
+      if (right > maxRight) maxRight = right;
+    });
+    els.blocksList.style.minHeight = Math.max(360, maxBottom) + 'px';
+
+    // Sağa taşan çerçeveler için yatay kaydırma alanını (scrollWidth) garantiye al
+    let spacer = els.blocksList.querySelector('.canvas-bounds-spacer');
+    if (maxRight > 0) {
+      if (!spacer) {
+        spacer = document.createElement('div');
+        spacer.className = 'canvas-bounds-spacer';
+        els.blocksList.appendChild(spacer);
+      }
+      spacer.style.left = `${maxRight}px`;
+      spacer.style.top = `${maxBottom - 1}px`;
+    } else if (spacer) {
+      spacer.remove();
+    }
+  }
+
+  // ==========================================
+  // Init (uygulama doğrudan Sayfalar görünümüyle açılır)
+  // ==========================================
+  function init() {
+    els = {
+      pagesView: document.getElementById('pages-view'),
+      sidebar: document.getElementById('pages-sidebar'),
+      sidebarToggleBtn: document.getElementById('sidebar-toggle-btn'),
+      sidebarCloseBtn: document.getElementById('sidebar-close-btn'),
+      sidebarEdgeTrigger: document.getElementById('sidebar-edge-trigger'),
+      sidebarBackdrop: document.getElementById('sidebar-backdrop'),
+      sidebarPageControls: document.getElementById('sidebar-page-controls'),
+      sidebarModeRadios: document.getElementById('sidebar-mode-radios'),
+      headerActivePage: document.getElementById('header-active-page'),
+      pageSearchInput: document.getElementById('page-search-input'),
+      pageSearchCount: document.getElementById('page-search-count'),
+      pageSearchClear: document.getElementById('page-search-clear'),
+      pageTabs: document.getElementById('page-tabs'),
+      pageEditor: document.getElementById('page-editor'),
+      pagesEmpty: document.getElementById('pages-empty-state'),
+      pageTitleInput: document.getElementById('page-title-input'),
+      autoArrangeBtn: document.getElementById('auto-arrange-btn'),
+      formatAllWrap: document.getElementById('format-all-wrap'),
+      formatAllBtn: document.getElementById('format-all-btn'),
+      formatAllPalette: document.getElementById('format-all-palette'),
+      pageDeleteBtn: document.getElementById('page-delete-btn'),
+      tagFilterBar: document.getElementById('tag-filter-bar'),
+      tagBarList: document.getElementById('tag-bar-list'),
+      tagModeToggle: document.getElementById('tag-mode-toggle'),
+      tagFilterSummary: document.getElementById('tag-filter-summary'),
+      tagSplitBtn: document.getElementById('tag-split-btn'),
+      tagFilterClear: document.getElementById('tag-filter-clear'),
+      tagEditModal: document.getElementById('tag-edit-modal'),
+      tagEditForm: document.getElementById('tag-edit-form'),
+      editTagId: document.getElementById('edit-tag-id'),
+      editTagName: document.getElementById('edit-tag-name'),
+      editTagColors: document.getElementById('edit-tag-colors'),
+      editTagImpact: document.getElementById('edit-tag-impact'),
+      closeTagEditModal: document.getElementById('close-tag-edit-modal'),
+      cancelTagEditModal: document.getElementById('cancel-tag-edit-modal'),
+      deleteTagBtn: document.getElementById('delete-tag-btn'),
+      blocksList: document.getElementById('blocks-list'),
+      addNoteFrameBtn: document.getElementById('add-note-frame-btn'),
+      addListFrameBtn: document.getElementById('add-list-frame-btn')
+    };
+
+    setupSidebar();
+    setupSearch();
+    setupEditorEvents();
+    setupTagFilterBar();
+    setupTagBarDragAndDrop();
+    setupDragAndDrop();
+    setupTaskDragAndDrop();
+    setupResize();
+    setupFormatAll();
+
+    // Pencere boyutu değişince optimum grid'i yeniden hesapla
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (state.blocks.length === 0) return;
+        computeGrid();
+        els.blocksList.querySelectorAll('.block-frame').forEach(f => {
+          const block = state.blocks.find(b => b.id == f.dataset.id);
+          // Kullanıcının kayıtlı genişliği varsa koru; yoksa dinamik grid genişliği uygula
+          if (!block || !block.width) {
+            f.style.width = `${GRID.frameW}px`;
+          }
+          // Kaydedilmiş konumu olmayan (hâlâ varsayılan gridde duran)ları yeni düzene taşı
+          if (block && (block.pos_x === null || block.pos_x === undefined || block.pos_y === null || block.pos_y === undefined)) {
+            const def = defaultPos(state.blocks.indexOf(block));
+            f.style.left = `${def.x}px`;
+            f.style.top = `${def.y}px`;
+          }
+        });
+        updateCanvasHeight();
+      }, 200);
+    });
+
+    window.addEventListener('auth:success', () => start());
+    window.addEventListener('auth:logout', reset);
+    window.addEventListener('auth:expired', reset);
+
+    // Yeni kategori eklendiğinde çerçeve kategori seçicilerini tazele
+    window.addEventListener('categories:updated', populateFrameCategorySelects);
+    // Detaylı görev penceresinde görev oluşturulunca aktif sayfayı yeniden yükle
+    window.addEventListener('pages:refresh', async () => {
+      await loadUserTags();
+      if (state.activeId) selectPage(state.activeId);
+    });
+
+    // Yedek içe aktarıldıktan sonra tüm sayfaları ve etiketleri baştan yükle
+    window.addEventListener('pages:reload-all', async (e) => {
+      state.selectedTags = [];
+      state.pageSearch = '';
+      state.frameSearch = {};
+      if (els.pageSearchInput) els.pageSearchInput.value = '';
+      await Promise.all([loadFrameCategories(), loadUserTags(), loadPages()]);
+      const targetId = e.detail && e.detail.selectPageId;
+      if (targetId && state.pages.some(p => String(p.id) === String(targetId))) {
+        await selectPage(targetId);
+      } else {
+        restoreActivePage();
+      }
+    });
+  }
+
+  async function start() {
+    try {
+      await Promise.all([loadFrameCategories(), loadUserTags()]);
+      await loadPages();
+      restoreActivePage();
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+    }
+  }
+
+  function reset() {
+    state.pages = [];
+    state.activeId = null;
+    state.activePage = null;
+    state.blocks = [];
+    state.tags = [];
+    state.selectedTags = [];
+    state.pageSearch = '';
+    state.frameSearch = {};
+    if (els.pageSearchInput) els.pageSearchInput.value = '';
+    if (els.pageSearchCount) els.pageSearchCount.classList.add('hidden');
+    if (els.pageSearchClear) els.pageSearchClear.classList.add('hidden');
+    els.pageTabs.innerHTML = '';
+    els.blocksList.innerHTML = '';
+    if (els.tagBarList) els.tagBarList.innerHTML = '';
+    if (els.sidebarPageControls) els.sidebarPageControls.classList.add('hidden');
+    if (els.headerActivePage) {
+      els.headerActivePage.textContent = '';
+      els.headerActivePage.classList.add('hidden');
+    }
+    closeSidebarOverlay();
+    els.pageEditor.classList.add('hidden');
+    els.pagesEmpty.classList.add('hidden');
+  }
+
+  // ==========================================
+  // Sol Menü (Collapsible Sidebar & Radio Modları)
+  // ==========================================
+  let sidebarHoverTimer = null;
+
+  function isMobileViewport() {
+    return window.innerWidth <= 768;
+  }
+
+  function refreshCanvasAfterSidebarChange() {
+    setTimeout(() => {
+      if (!els || !els.blocksList) return;
+      computeGrid();
+      updateCanvasHeight();
+    }, 260);
+  }
+
+  function syncSidebarUI() {
+    if (!els || !els.pagesView) return;
+    const mode = state.sidebarMode;
+    els.pagesView.dataset.sidebarMode = mode;
+    els.pagesView.classList.toggle('sidebar-overlay-open', state.sidebarOverlayOpen);
+
+    // Radyo butonlarını eşitle
+    if (els.sidebarModeRadios) {
+      els.sidebarModeRadios.querySelectorAll('input[name="sidebarMode"]').forEach(r => {
+        r.checked = r.value === mode;
+        const label = r.closest('.sidebar-radio-option');
+        if (label) label.classList.toggle('checked', r.checked);
+      });
+    }
+
+    // Backdrop yalnızca overlay açıkken (closed modunda veya mobilde) aktif olsun
+    if (els.sidebarBackdrop) {
+      const showBackdrop = state.sidebarOverlayOpen && (mode === 'closed' || isMobileViewport());
+      els.sidebarBackdrop.classList.toggle('hidden', !showBackdrop);
+    }
+
+    // Header ☰ butonunun aktif görünümü
+    if (els.sidebarToggleBtn) {
+      const visuallyOpen = (mode === 'pinned' && !isMobileViewport()) || state.sidebarOverlayOpen;
+      els.sidebarToggleBtn.classList.toggle('active', visuallyOpen);
+      els.sidebarToggleBtn.title = visuallyOpen ? 'Sol menüyü kapat' : 'Sol menüyü aç';
+    }
+  }
+
+  function openSidebarOverlay() {
+    clearTimeout(sidebarHoverTimer);
+    if (state.sidebarMode === 'pinned' && !isMobileViewport()) return;
+    state.sidebarOverlayOpen = true;
+    syncSidebarUI();
+  }
+
+  function closeSidebarOverlay() {
+    clearTimeout(sidebarHoverTimer);
+    if (!state.sidebarOverlayOpen) return;
+    state.sidebarOverlayOpen = false;
+    syncSidebarUI();
+  }
+
+  function setSidebarMode(mode, options = {}) {
+    if (!['pinned', 'auto', 'closed'].includes(mode)) return;
+    const prevMode = state.sidebarMode;
+    state.sidebarMode = mode;
+    localStorage.setItem(SIDEBAR_MODE_KEY, mode);
+
+    if (mode === 'pinned') {
+      state.sidebarOverlayOpen = false;
+    } else if (mode === 'closed') {
+      state.sidebarOverlayOpen = false;
+      if (options.fromUser && prevMode !== 'closed') {
+        UI.showToast('Sol menü kapatıldı — ☰ butonuyla dilediğin zaman açabilirsin.', 'info');
+      }
+    } else if (mode === 'auto') {
+      // Kullanıcı radyo butonunu tıklarken menü hemen yüzüne kapanmasın; fare çıkınca kapansın
+      state.sidebarOverlayOpen = !!options.keepOpenUntilLeave;
+    }
+
+    syncSidebarUI();
+    refreshCanvasAfterSidebarChange();
+  }
+
+  function setupSidebar() {
+    syncSidebarUI();
+
+    if (els.sidebarToggleBtn) {
+      els.sidebarToggleBtn.addEventListener('click', () => {
+        if (state.sidebarMode === 'pinned' && !isMobileViewport()) {
+          setSidebarMode('closed', { fromUser: true });
+        } else if (state.sidebarOverlayOpen) {
+          closeSidebarOverlay();
+        } else {
+          openSidebarOverlay();
+        }
+      });
+    }
+
+    if (els.sidebarCloseBtn) {
+      els.sidebarCloseBtn.addEventListener('click', () => {
+        if (state.sidebarMode === 'pinned' && !isMobileViewport()) {
+          setSidebarMode('closed', { fromUser: true });
+        } else {
+          closeSidebarOverlay();
+        }
+      });
+    }
+
+    if (els.sidebarBackdrop) {
+      els.sidebarBackdrop.addEventListener('click', () => closeSidebarOverlay());
+    }
+
+    // Radyo butonları: Her Zaman Açık / İstediğimde Aç / Kapalı Kalsın
+    if (els.sidebarModeRadios) {
+      els.sidebarModeRadios.addEventListener('change', (e) => {
+        const input = e.target.closest('input[name="sidebarMode"]');
+        if (!input) return;
+        setSidebarMode(input.value, { fromUser: true, keepOpenUntilLeave: input.value === 'auto' });
+      });
+    }
+
+    // Otomatik (İstediğimde Aç) modunda sol kenara gelince/tıklayınca aç, çıkınca kapat
+    if (els.sidebarEdgeTrigger) {
+      els.sidebarEdgeTrigger.addEventListener('mouseenter', () => {
+        if (state.sidebarMode === 'auto') openSidebarOverlay();
+      });
+      els.sidebarEdgeTrigger.addEventListener('click', () => {
+        openSidebarOverlay();
+      });
+    }
+
+    if (els.sidebar) {
+      els.sidebar.addEventListener('mouseenter', () => {
+        clearTimeout(sidebarHoverTimer);
+      });
+      els.sidebar.addEventListener('mouseleave', () => {
+        if (state.sidebarMode !== 'auto' || !state.sidebarOverlayOpen) return;
+        // Sayfa başlığı yazarken kapatma
+        if (document.activeElement === els.pageTitleInput) return;
+        clearTimeout(sidebarHoverTimer);
+        sidebarHoverTimer = setTimeout(() => {
+          if (state.sidebarMode === 'auto' && document.activeElement !== els.pageTitleInput) {
+            closeSidebarOverlay();
+          }
+        }, 280);
+      });
+    }
+
+    // Esc tuşu overlay menüyü kapatır
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.sidebarOverlayOpen) {
+        closeSidebarOverlay();
+      }
+    });
+
+    // Pencere mobil/masaüstü eşiğini geçerse sidebar UI'yi senkronize et
+    window.addEventListener('resize', () => {
+      syncSidebarUI();
+    });
+  }
+
+  // ==========================================
+  // Sayfa Yükleme & Sekmeler
+  // ==========================================
+  // Çerçevelerdeki "kategori seç" kutuları için kategori listesi
+  async function loadFrameCategories() {
+    try {
+      const res = await API.getCategories();
+      state.categories = res.categories || [];
+    } catch (err) {
+      state.categories = [{ name: 'Genel' }];
+    }
+  }
+
+  // Kategori <option> listesi üretir (boşsa Genel ile devam)
+  function catOptionsHTML() {
+    const cats = state.categories.length ? state.categories : [{ name: 'Genel' }];
+    return cats.map(cat => `<option value="${escAttr(cat.name)}">${escAttr(cat.name)}</option>`).join('');
+  }
+
+  function escAttr(text) {
+    return String(text == null ? '' : text)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // Oluşturulmuş çerçevelerdeki kategori seçicilerini tazele (seçim korunur)
+  function populateFrameCategorySelects() {
+    if (!els || !els.blocksList) return;
+    els.blocksList.querySelectorAll('.block-frame[data-type="list"] .add-cat-select').forEach(sel => {
+      const current = sel.value || 'Genel';
+      sel.innerHTML = catOptionsHTML();
+      if ([...sel.options].some(o => o.value === current)) sel.value = current;
+    });
+  }
+
+  async function loadPages() {
+    const res = await API.getPages();
+    state.pages = res.pages || [];
+    renderTabs();
+  }
+
+  function restoreActivePage() {
+    if (state.pages.length === 0) {
+      showPagesEmpty();
+      return;
+    }
+
+    const saved = localStorage.getItem(ACTIVE_PAGE_KEY);
+    const found = state.pages.find(p => p.id == saved);
+    selectPage(found ? found.id : state.pages[0].id);
+  }
+
+  function renderTabs() {
+    els.pageTabs.innerHTML = '';
+
+    state.pages.forEach(page => {
+      const tab = document.createElement('button');
+      tab.className = `page-tab ${page.id == state.activeId ? 'active' : ''}`;
+      tab.dataset.pageId = page.id;
+      tab.textContent = page.title || 'Adsız Sayfa';
+      els.pageTabs.appendChild(tab);
+    });
+
+    const addTab = document.createElement('button');
+    addTab.className = 'page-tab page-tab-add';
+    addTab.dataset.action = 'new-page';
+    addTab.title = 'Yeni Sayfa Oluştur';
+    addTab.textContent = '＋ Yeni Sayfa';
+    els.pageTabs.appendChild(addTab);
+  }
+
+  function showPagesEmpty() {
+    els.pageEditor.classList.add('hidden');
+    els.pagesEmpty.classList.remove('hidden');
+    if (els.sidebarPageControls) els.sidebarPageControls.classList.add('hidden');
+    if (els.headerActivePage) {
+      els.headerActivePage.textContent = '';
+      els.headerActivePage.classList.add('hidden');
+    }
+  }
+
+  // ==========================================
+  // Arama: Genel Sayfa Araması & Çerçeve İçi Arama
+  // ==========================================
+  function trLower(str) {
+    return String(str || '').toLocaleLowerCase('tr-TR');
+  }
+
+  function getFrameSearch(blockId) {
+    const key = String(blockId);
+    if (!state.frameSearch[key]) {
+      state.frameSearch[key] = { open: false, query: '', matchIndex: -1 };
+    }
+    return state.frameSearch[key];
+  }
+
+  function taskMatchesText(task, query) {
+    const q = trLower(query).trim();
+    if (!q) return true;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const tagText = (task.tags || []).map(tg => `#${tg.name} ${tg.name}`).join(' ');
+    const haystack = trLower(`${task.title || ''} ${task.description || ''} ${tagText}`);
+    return tokens.every(tok => haystack.includes(tok));
+  }
+
+  function findNoteMatches(text, query) {
+    const q = trLower(query).trim();
+    if (!q) return [];
+    const hay = trLower(text);
+    const hits = [];
+    let pos = 0;
+    while (pos <= hay.length - q.length) {
+      const idx = hay.indexOf(q, pos);
+      if (idx === -1) break;
+      hits.push({ start: idx, end: idx + q.length });
+      pos = idx + Math.max(1, q.length);
+    }
+    return hits;
+  }
+
+  function setupSearch() {
+    if (els.pageSearchInput) {
+      els.pageSearchInput.addEventListener('input', () => {
+        state.pageSearch = els.pageSearchInput.value;
+        applySearchAndFilterToView();
+      });
+
+      els.pageSearchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (state.pageSearch) {
+            state.pageSearch = '';
+            els.pageSearchInput.value = '';
+            applySearchAndFilterToView();
+          }
+          els.pageSearchInput.blur();
+        }
+      });
+    }
+
+    if (els.pageSearchClear) {
+      els.pageSearchClear.addEventListener('click', () => {
+        state.pageSearch = '';
+        if (els.pageSearchInput) {
+          els.pageSearchInput.value = '';
+          els.pageSearchInput.focus();
+        }
+        applySearchAndFilterToView();
+      });
+    }
+
+    // Ctrl+K / Cmd+K kısayolu: genel sayfa aramasına odaklan
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (!els.pageSearchInput || els.pagesView.closest('.app-screen.hidden')) return;
+        e.preventDefault();
+        els.pageSearchInput.focus();
+        els.pageSearchInput.select();
+      }
+    });
+  }
+
+  function updateNoteFrameSearchUI(frame, block) {
+    if (!frame || !block || block.type !== 'note') return;
+    const fs = getFrameSearch(block.id);
+    const localQuery = (fs.query || '').trim();
+    const globalQuery = (state.pageSearch || '').trim();
+    const effectiveQuery = localQuery || globalQuery;
+
+    const countEl = frame.querySelector('.block-search-count');
+    const noteBadge = frame.querySelector('.note-search-badge');
+    const titleMatch = effectiveQuery ? trLower(block.title || '').includes(trLower(effectiveQuery)) : false;
+    const contentHits = effectiveQuery ? findNoteMatches(block.content || '', effectiveQuery) : [];
+    const totalHits = contentHits.length + (titleMatch && contentHits.length === 0 ? 1 : 0);
+
+    if (fs.matchIndex >= contentHits.length) fs.matchIndex = contentHits.length > 0 ? 0 : -1;
+
+    if (countEl) {
+      if (!effectiveQuery) {
+        countEl.textContent = '';
+        countEl.classList.remove('zero');
+      } else if (contentHits.length > 0) {
+        countEl.textContent = fs.matchIndex >= 0
+          ? `${fs.matchIndex + 1} / ${contentHits.length}`
+          : `${contentHits.length} eşleşme`;
+        countEl.classList.remove('zero');
+      } else if (titleMatch) {
+        countEl.textContent = 'Başlıkta';
+        countEl.classList.remove('zero');
+      } else {
+        countEl.textContent = '0 sonuç';
+        countEl.classList.add('zero');
+      }
+    }
+
+    // Genel arama aktifken çerçevenin kendi arama barı kapalıysa başlıkta özet + atlama rozeti göster
+    if (noteBadge) {
+      const showBadge = !!globalQuery && !fs.open && totalHits > 0;
+      noteBadge.classList.toggle('hidden', !showBadge);
+      if (showBadge) {
+        noteBadge.textContent = contentHits.length > 0 ? `🔍 ${contentHits.length}` : '🔍 Başlık';
+      }
+    }
+
+    frame.classList.toggle('search-hit-frame', !!globalQuery && totalHits > 0);
+    frame.classList.toggle('search-no-match', !!globalQuery && totalHits === 0);
+    return totalHits;
+  }
+
+  function jumpNoteSearchMatch(frame, block, step = 1) {
+    if (!frame || !block || block.type !== 'note') return;
+    const fs = getFrameSearch(block.id);
+    const query = (fs.query || '').trim() || (state.pageSearch || '').trim();
+    if (!query) return;
+
+    const textarea = frame.querySelector('.block-note-input');
+    if (!textarea) return;
+    const hits = findNoteMatches(textarea.value || '', query);
+    if (hits.length === 0) {
+      updateNoteFrameSearchUI(frame, block);
+      return;
+    }
+
+    if (fs.matchIndex < 0) {
+      fs.matchIndex = step >= 0 ? 0 : hits.length - 1;
+    } else {
+      fs.matchIndex = (fs.matchIndex + step + hits.length) % hits.length;
+    }
+
+    const hit = hits[fs.matchIndex];
+    updateNoteFrameSearchUI(frame, block);
+
+    // Textarea içinde eşleşen metni seç ve görünür alana kaydır
+    textarea.focus();
+    textarea.setSelectionRange(hit.start, hit.end);
+    const textBefore = textarea.value.slice(0, hit.start);
+    const lineNum = textBefore.split('\n').length - 1;
+    const lineH = parseFloat(getComputedStyle(textarea).lineHeight) || 22;
+    textarea.scrollTop = Math.max(0, lineNum * lineH - textarea.clientHeight / 3);
+  }
+
+  function updateGlobalSearchCounter() {
+    if (!els.pageSearchCount || !els.pageSearchClear) return;
+    const q = (state.pageSearch || '').trim();
+    els.pageSearchClear.classList.toggle('hidden', !q);
+
+    if (!q) {
+      els.pageSearchCount.classList.add('hidden');
+      els.pageSearchCount.classList.remove('zero');
+      return;
+    }
+
+    let totalMatches = 0;
+    for (const block of state.blocks) {
+      if (block.type === 'list') {
+        const tasks = block.tasks || [];
+        const matched = tasks.filter(t => taskMatchesTagFilter(t) && taskMatchesText(t, q));
+        totalMatches += matched.length;
+      } else if (block.type === 'note') {
+        const hits = findNoteMatches(block.content || '', q).length;
+        const titleHit = trLower(block.title || '').includes(trLower(q)) ? 1 : 0;
+        totalMatches += hits > 0 ? hits : titleHit;
+      }
+    }
+
+    els.pageSearchCount.textContent = `${totalMatches} sonuç`;
+    els.pageSearchCount.classList.toggle('zero', totalMatches === 0);
+    els.pageSearchCount.classList.remove('hidden');
+  }
+
+  function applySearchAndFilterToView() {
+    renderTagFilterBar();
+    updateGlobalSearchCounter();
+
+    const globalQ = (state.pageSearch || '').trim();
+    state.blocks.forEach(block => {
+      const frame = els.blocksList.querySelector(`.block-frame[data-id="${block.id}"]`);
+      if (!frame) return;
+      if (block.type === 'list') {
+        renderBlockTasksForFrame(frame, block);
+      } else if (block.type === 'note') {
+        updateNoteFrameSearchUI(frame, block);
+      }
+    });
+
+    if (!globalQ) {
+      els.blocksList.querySelectorAll('.block-frame').forEach(f => {
+        f.classList.remove('search-hit-frame', 'search-no-match');
+      });
+    }
+  }
+
+  // ==========================================
+  // Etiketler (Tags) & Üst Etiket Filtre Barı
+  // ==========================================
+  async function loadUserTags() {
+    try {
+      const res = await API.getTags();
+      state.tags = res.tags || [];
+    } catch (err) {
+      state.tags = [];
+    }
+  }
+
+  function cleanTagName(raw) {
+    return String(raw || '').trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 40).trim();
+  }
+
+  // Hızlı ekleme kutusundan `#etiket` parçalarını ayıklar (metin kalıyorsa)
+  function extractInlineTags(rawText) {
+    const text = String(rawText || '').trim();
+    const tags = [];
+    const seen = new Set();
+    const re = /(?:^|\s)#([a-zA-Z0-9çğıöşüÇĞİÖŞÜ_-]{1,40})(?=\s|$)/g;
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      const name = cleanTagName(match[1]);
+      if (name && !seen.has(name.toLowerCase())) {
+        seen.add(name.toLowerCase());
+        tags.push(name);
+      }
+    }
+    if (!tags.length) return { title: text, tags: [] };
+    const cleanedTitle = text.replace(re, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleanedTitle) return { title: text, tags: [] };
+    return { title: cleanedTitle, tags };
+  }
+
+  function isTagFilterActive() {
+    return state.selectedTags.length > 0;
+  }
+
+  function taskMatchesTagFilter(task) {
+    if (!isTagFilterActive()) return true;
+    const taskTagIds = new Set((task.tags || []).map(tg => Number(tg.id)));
+    if (state.tagMode === 'OR') {
+      return state.selectedTags.some(id => taskTagIds.has(Number(id)));
+    }
+    // Varsayılan: AND (kesişim) — seçili TÜM etiketler görevde olmalı
+    return state.selectedTags.every(id => taskTagIds.has(Number(id)));
+  }
+
+  function toggleTagFilter(tagId) {
+    const numId = Number(tagId);
+    if (!Number.isFinite(numId)) return;
+    const idx = state.selectedTags.indexOf(numId);
+    if (idx >= 0) {
+      state.selectedTags.splice(idx, 1);
+    } else {
+      state.selectedTags.push(numId);
+    }
+    applyTagFilterToView();
+  }
+
+  function setTagFilterMode(mode) {
+    state.tagMode = mode === 'OR' ? 'OR' : 'AND';
+    localStorage.setItem(TAG_MODE_KEY, state.tagMode);
+    applyTagFilterToView();
+  }
+
+  function clearTagFilter() {
+    if (!state.selectedTags.length) return;
+    state.selectedTags = [];
+    applyTagFilterToView();
+  }
+
+  const TAG_EDIT_COLORS = [
+    '#6366f1', '#3b82f6', '#06b6d4', '#10b981', '#84cc16',
+    '#f59e0b', '#f97316', '#ef4444', '#ec4899', '#8b5cf6'
+  ];
+
+  function openTagEditModal(tagId) {
+    if (!els.tagEditModal) return;
+    const numId = Number(tagId);
+    let tagObj = state.tags.find(t => Number(t.id) === numId);
+    if (!tagObj) {
+      for (const b of state.blocks) {
+        for (const task of (b.tasks || [])) {
+          const found = (task.tags || []).find(tg => Number(tg.id) === numId);
+          if (found) { tagObj = found; break; }
+        }
+        if (tagObj) break;
+      }
+    }
+    if (!tagObj) return;
+
+    const totalCount = tagObj.task_count !== undefined ? Number(tagObj.task_count) : null;
+    els.editTagId.value = String(numId);
+    els.editTagName.value = tagObj.name || '';
+    const currentColor = (tagObj.color || '#6366f1').toLowerCase();
+
+    if (els.editTagColors) {
+      els.editTagColors.innerHTML = TAG_EDIT_COLORS.map(c => `
+        <button type="button" class="tag-color-swatch ${c === currentColor ? 'selected' : ''}" data-color="${c}" style="background:${c};" title="${c}"></button>
+      `).join('');
+      els.editTagColors.dataset.selectedColor = currentColor;
+    }
+
+    if (els.editTagImpact) {
+      els.editTagImpact.textContent = totalCount !== null
+        ? `Bu değişiklik, "#${tagObj.name}" etiketinin atandığı tüm görevlere (${totalCount} görev) anında yansır.`
+        : `Bu değişiklik, "#${tagObj.name}" etiketinin atandığı tüm görevlere anında yansır.`;
+    }
+
+    els.tagEditModal.classList.remove('hidden');
+    els.editTagName.focus();
+    els.editTagName.select();
+  }
+
+  function closeTagEditModal() {
+    if (els.tagEditModal) els.tagEditModal.classList.add('hidden');
+  }
+
+  let suppressNextTagClick = false;
+
+  function setupTagFilterBar() {
+    if (!els.tagFilterBar) return;
+
+    if (els.tagBarList) {
+      els.tagBarList.addEventListener('click', (e) => {
+        if (suppressNextTagClick) {
+          suppressNextTagClick = false;
+          return;
+        }
+        const editBtn = e.target.closest('.tag-pill-edit');
+        if (editBtn) {
+          e.stopPropagation();
+          openTagEditModal(editBtn.dataset.tagId);
+          return;
+        }
+        const pill = e.target.closest('.tag-filter-pill');
+        if (!pill) return;
+        toggleTagFilter(pill.dataset.tagId);
+      });
+
+      // Sağ tık ile de etiketi hızlıca düzenle
+      els.tagBarList.addEventListener('contextmenu', (e) => {
+        const pill = e.target.closest('.tag-filter-pill');
+        if (!pill) return;
+        e.preventDefault();
+        openTagEditModal(pill.dataset.tagId);
+      });
+    }
+
+    // Etiket Düzenleme Modalı olayları
+    if (els.editTagColors) {
+      els.editTagColors.addEventListener('click', (e) => {
+        const sw = e.target.closest('.tag-color-swatch');
+        if (!sw) return;
+        els.editTagColors.dataset.selectedColor = sw.dataset.color;
+        els.editTagColors.querySelectorAll('.tag-color-swatch').forEach(s => {
+          s.classList.toggle('selected', s === sw);
+        });
+      });
+    }
+
+    if (els.closeTagEditModal) els.closeTagEditModal.addEventListener('click', closeTagEditModal);
+    if (els.cancelTagEditModal) els.cancelTagEditModal.addEventListener('click', closeTagEditModal);
+    if (els.tagEditModal) {
+      els.tagEditModal.addEventListener('click', (e) => {
+        if (e.target === els.tagEditModal) closeTagEditModal();
+      });
+    }
+
+    if (els.tagEditForm) {
+      els.tagEditForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = Number(els.editTagId.value);
+        const newName = cleanTagName(els.editTagName.value);
+        const newColor = (els.editTagColors && els.editTagColors.dataset.selectedColor) || '#6366f1';
+        if (!id || !newName) {
+          UI.showToast('Etiket adı boş bırakılamaz.', 'error');
+          return;
+        }
+
+        const oldTag = state.tags.find(t => Number(t.id) === id);
+        const oldName = oldTag ? oldTag.name : '';
+
+        try {
+          const res = await API.updateTag(id, { name: newName, color: newColor });
+          const updated = res.tag;
+          // Sayfadaki tüm görevlerin etiket listesini anında güncelle
+          for (const b of state.blocks) {
+            for (const task of (b.tasks || [])) {
+              if (!Array.isArray(task.tags)) continue;
+              task.tags.forEach(tg => {
+                if (Number(tg.id) === id) {
+                  tg.name = updated.name;
+                  tg.color = updated.color;
+                }
+              });
+            }
+          }
+          await loadUserTags();
+          closeTagEditModal();
+          applySearchAndFilterToView();
+
+          UI.showToast(
+            oldName && oldName !== updated.name
+              ? `🏷️ "#${oldName}" etiketi "#${updated.name}" olarak güncellendi.`
+              : `🏷️ "#${updated.name}" etiketi güncellendi.`,
+            'success'
+          );
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        }
+      });
+    }
+
+    if (els.deleteTagBtn) {
+      els.deleteTagBtn.addEventListener('click', async () => {
+        const id = Number(els.editTagId.value);
+        if (!id) return;
+        const tagObj = state.tags.find(t => Number(t.id) === id);
+        const name = (tagObj && tagObj.name) || els.editTagName.value || '';
+
+        const confirmed = await UI.confirmAction({
+          title: 'Etiketi Kalıcı Olarak Sil',
+          message: `"#${name}" etiketini silmek istediğinizden emin misiniz? Bu etiket atanmış olduğu tüm görevlerden kaldırılır (görevler silinmez).`,
+          confirmText: 'Evet, Etiketi Sil'
+        });
+        if (!confirmed) return;
+
+        try {
+          await API.deleteTag(id);
+          state.selectedTags = state.selectedTags.filter(selId => Number(selId) !== id);
+          for (const b of state.blocks) {
+            for (const task of (b.tasks || [])) {
+              if (!Array.isArray(task.tags)) continue;
+              task.tags = task.tags.filter(tg => Number(tg.id) !== id);
+            }
+          }
+          await loadUserTags();
+          closeTagEditModal();
+          applySearchAndFilterToView();
+          UI.showToast(`"#${name}" etiketi tüm görevlerden kaldırıldı.`, 'info');
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        }
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && els.tagEditModal && !els.tagEditModal.classList.contains('hidden')) {
+        closeTagEditModal();
+      }
+    });
+
+    if (els.tagModeToggle) {
+      els.tagModeToggle.addEventListener('click', (e) => {
+        const btn = e.target.closest('.tag-mode-btn');
+        if (!btn) return;
+        setTagFilterMode(btn.dataset.mode);
+      });
+    }
+
+    if (els.tagFilterClear) {
+      els.tagFilterClear.addEventListener('click', () => {
+        clearTagFilter();
+      });
+    }
+
+    if (els.tagSplitBtn) {
+      els.tagSplitBtn.addEventListener('click', () => {
+        splitFilteredTasksToNewList();
+      });
+    }
+  }
+
+  // Yeni oluşturulacak çerçeve için mevcut çerçevelerin üstüne binmeyen konum hesaplar
+  function computeNextFreeFramePos() {
+    computeGrid();
+    const frames = [...els.blocksList.querySelectorAll('.block-frame')];
+    if (frames.length === 0) return defaultPos(0);
+
+    const canvasW = els.blocksList.clientWidth || 1000;
+    const margin = GRID.margin;
+    const gap = GRID.gap;
+
+    // En sağdaki çerçevenin sağına sığıyorsa yanına koy; sığmıyorsa en alt çerçevenin altına koy
+    let rightmost = frames[0];
+    let maxBottom = 0;
+    for (const f of frames) {
+      if (f.offsetLeft + f.offsetWidth > rightmost.offsetLeft + rightmost.offsetWidth) {
+        rightmost = f;
+      }
+      const b = f.offsetTop + f.offsetHeight;
+      if (b > maxBottom) maxBottom = b;
+    }
+
+    const besideX = rightmost.offsetLeft + rightmost.offsetWidth + gap;
+    if (besideX + GRID.frameW <= canvasW - margin + 40) {
+      return { x: besideX, y: rightmost.offsetTop };
+    }
+    return { x: margin, y: maxBottom + gap };
+  }
+
+  // Etiketle gruplanmış görevleri mevcut listelerinden koparıp yeni bir Görev Listesi çerçevesine taşır
+  async function splitFilteredTasksToNewList() {
+    if (!state.activeId) return;
+    if (!isTagFilterActive()) {
+      UI.showToast('Önce yukarıdaki bardan bir veya birden fazla etiket seçin.', 'info');
+      return;
+    }
+
+    const matchedTasks = [];
+    for (const block of state.blocks) {
+      if (block.type !== 'list') continue;
+      for (const task of (block.tasks || [])) {
+        if (taskMatchesTagFilter(task)) {
+          matchedTasks.push(task);
+        }
+      }
+    }
+
+    if (matchedTasks.length === 0) {
+      UI.showToast(
+        state.selectedTags.length > 1 && state.tagMode === 'AND'
+          ? 'Seçili tüm etiketlere aynı anda sahip görev yok. "VEYA (Birleşim)" modunu deneyebilirsiniz.'
+          : 'Ayrı listeye taşınacak eşleşen görev bulunamadı.',
+        'info'
+      );
+      return;
+    }
+
+    // Seçili etiketlerden okunaklı liste başlığı ve renk üret
+    const selectedTagObjects = state.selectedTags
+      .map(id => {
+        const fromUser = state.tags.find(t => Number(t.id) === Number(id));
+        if (fromUser) return fromUser;
+        for (const t of matchedTasks) {
+          const found = (t.tags || []).find(tg => Number(tg.id) === Number(id));
+          if (found) return found;
+        }
+        return null;
+      })
+      .filter(Boolean);
+
+    const joiner = state.tagMode === 'OR' ? ' / ' : ' + ';
+    const defaultTitle = selectedTagObjects.length
+      ? selectedTagObjects.map(tg => `#${tg.name}`).join(joiner)
+      : 'Etiketli Görevler';
+    const frameColor = (selectedTagObjects[0] && selectedTagObjects[0].color) || null;
+    const pos = computeNextFreeFramePos();
+
+    try {
+      const res = await API.splitTasksToNewBlock(state.activeId, {
+        title: defaultTitle,
+        color: frameColor,
+        task_ids: matchedTasks.map(t => t.id),
+        pos_x: pos.x,
+        pos_y: pos.y
+      });
+
+      const undoPayload = res.undo_payload;
+      const newBlockId = res.block && res.block.id;
+
+      // Filtreyi temizle ki hem eski listeden koptuğunu hem yeni listeyi yan yana anında görsün
+      state.selectedTags = [];
+      await loadUserTags();
+      await selectPage(state.activeId);
+
+      // Yeni çerçeveye kaydır ve kısa vurgu animasyonu uygula
+      if (newBlockId) {
+        const newFrame = els.blocksList.querySelector(`.block-frame[data-id="${newBlockId}"]`);
+        if (newFrame) {
+          newFrame.classList.add('just-created');
+          newFrame.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+          setTimeout(() => newFrame.classList.remove('just-created'), 1800);
+        }
+      }
+
+      UI.showToast(`✂️ ${res.moved_count} görev "${defaultTitle}" listesine ayrıldı.`, 'success', {
+        action: undoPayload ? {
+          label: '↩ Geri Al',
+          handler: async () => {
+            try {
+              await API.unsplitBlock(undoPayload);
+              await loadUserTags();
+              await selectPage(state.activeId);
+              UI.showToast('Görevler eski listelerine geri taşındı. ✔', 'success');
+            } catch (err) {
+              UI.showToast(err.message, 'error');
+            }
+          }
+        } : null
+      });
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+    }
+  }
+
+  function applyTagFilterToView() {
+    applySearchAndFilterToView();
+  }
+
+  // ==========================================
+  // Etiket Barı Sürükle-Bırak Sıralama
+  // ==========================================
+  function setupTagBarDragAndDrop() {
+    if (!els.tagBarList) return;
+    let ctx = null;
+
+    function clearTagDropIndicators() {
+      els.tagBarList.querySelectorAll('.tag-filter-pill.drop-left, .tag-filter-pill.drop-right').forEach(el => {
+        el.classList.remove('drop-left', 'drop-right');
+      });
+    }
+
+    function cleanupTagDrag() {
+      if (!ctx) return;
+      clearTagDropIndicators();
+      if (ctx.ghost && ctx.ghost.parentNode) ctx.ghost.remove();
+      els.tagBarList.querySelectorAll('.tag-filter-pill.is-dragging').forEach(el => {
+        el.classList.remove('is-dragging');
+      });
+      document.body.classList.remove('task-dragging');
+      ctx = null;
+    }
+
+    els.tagBarList.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.tag-pill-edit')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      const pill = e.target.closest('.tag-filter-pill');
+      if (!pill) return;
+
+      ctx = {
+        startX: e.clientX,
+        startY: e.clientY,
+        active: false,
+        tagId: Number(pill.dataset.tagId),
+        pill,
+        color: pill.style.getPropertyValue('--tag-color') || '#6366f1',
+        label: (pill.querySelector('.tag-pill-name') || {}).textContent || '',
+        ghost: null,
+        targetTagId: null,
+        side: null
+      };
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!ctx) return;
+
+      if (!ctx.active) {
+        if (Math.hypot(e.clientX - ctx.startX, e.clientY - ctx.startY) < 5) return;
+        ctx.active = true;
+        document.body.classList.add('task-dragging');
+        ctx.pill.classList.add('is-dragging');
+
+        const ghost = document.createElement('div');
+        ghost.className = 'tag-drag-ghost';
+        ghost.style.setProperty('--tag-color', ctx.color);
+        ghost.textContent = `#${ctx.label}`;
+        document.body.appendChild(ghost);
+        ctx.ghost = ghost;
+      }
+
+      if (ctx.ghost) {
+        ctx.ghost.style.transform = `translate3d(${e.clientX + 12}px, ${e.clientY - 16}px, 0)`;
+      }
+
+      clearTagDropIndicators();
+      const pills = [...els.tagBarList.querySelectorAll('.tag-filter-pill')].filter(
+        p => Number(p.dataset.tagId) !== ctx.tagId
+      );
+      if (pills.length === 0) {
+        ctx.targetTagId = null;
+        return;
+      }
+
+      // Çok satıra sarmış etiketlerde bile en yakın etiketi 2D mesafeyle bul
+      let best = null;
+      let bestDist = Infinity;
+      for (const p of pills) {
+        const r = p.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        const dist = (e.clientX - cx) ** 2 + (e.clientY - cy) ** 2;
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = p;
+        }
+      }
+
+      if (!best) return;
+      const br = best.getBoundingClientRect();
+      const side = e.clientX < br.left + br.width / 2 ? 'left' : 'right';
+      best.classList.add(side === 'left' ? 'drop-left' : 'drop-right');
+      ctx.targetTagId = Number(best.dataset.tagId);
+      ctx.side = side;
+    });
+
+    async function finishTagDrag() {
+      if (!ctx) return;
+      const drag = ctx;
+      const wasActive = drag.active;
+      cleanupTagDrag();
+
+      if (!wasActive) return;
+
+      // Sürükleme biterken tetiklenecek click olayını yut (filtre yanlışlıkla değişmesin)
+      suppressNextTagClick = true;
+      setTimeout(() => { suppressNextTagClick = false; }, 120);
+
+      if (!drag.targetTagId || drag.targetTagId === drag.tagId) return;
+
+      // Görünür etiket sırasını al ve sürükleneni hedef konumuna taşı
+      const visibleIds = [...els.tagBarList.querySelectorAll('.tag-filter-pill')].map(p => Number(p.dataset.tagId));
+      const withoutDragged = visibleIds.filter(id => id !== drag.tagId);
+      const targetIdx = withoutDragged.indexOf(drag.targetTagId);
+      if (targetIdx < 0) return;
+
+      const insertIdx = drag.side === 'left' ? targetIdx : targetIdx + 1;
+      withoutDragged.splice(insertIdx, 0, drag.tagId);
+
+      // Sayfada görünmeyen (başka sayfalardaki) kullanıcı etiketlerini listenin sonuna ekle
+      const visibleSet = new Set(withoutDragged);
+      const otherIds = state.tags
+        .map(t => Number(t.id))
+        .filter(id => !visibleSet.has(id));
+      const fullOrder = [...withoutDragged, ...otherIds];
+
+      // Position haritasını state.tags ve görevlerin etiketlerine hemen yansıt (sıfır gecikme)
+      const posMap = new Map(fullOrder.map((id, idx) => [id, idx]));
+      state.tags.forEach(t => {
+        if (posMap.has(Number(t.id))) t.position = posMap.get(Number(t.id));
+      });
+      state.tags.sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0));
+
+      for (const b of state.blocks) {
+        for (const task of (b.tasks || [])) {
+          if (!Array.isArray(task.tags) || task.tags.length < 2) continue;
+          task.tags.forEach(tg => {
+            if (posMap.has(Number(tg.id))) tg.position = posMap.get(Number(tg.id));
+          });
+          task.tags.sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0));
+        }
+      }
+
+      applySearchAndFilterToView();
+
+      try {
+        await API.reorderTags(fullOrder);
+      } catch (err) {
+        UI.showToast(err.message, 'error');
+        await loadUserTags();
+        renderTagFilterBar();
+      }
+    }
+
+    window.addEventListener('pointerup', finishTagDrag);
+    window.addEventListener('pointercancel', cleanupTagDrag);
+  }
+
+  function renderTagFilterBar() {
+    if (!els.tagBarList) return;
+
+    // Aktif sayfadaki görevlerde geçen etiketleri ve görev sayılarını topla
+    const pageTagMap = new Map();
+    let totalTasks = 0;
+    let matchedTasks = 0;
+
+    for (const block of state.blocks) {
+      if (block.type !== 'list') continue;
+      for (const task of (block.tasks || [])) {
+        totalTasks++;
+        if (taskMatchesTagFilter(task)) matchedTasks++;
+        for (const tg of (task.tags || [])) {
+          const id = Number(tg.id);
+          const entry = pageTagMap.get(id);
+          if (entry) {
+            entry.count++;
+          } else {
+            pageTagMap.set(id, { id, name: tg.name, color: tg.color || '#6366f1', count: 1 });
+          }
+        }
+      }
+    }
+
+    // Seçili olup sayfadaki son görevden kaldırılmış etiketleri de çubukta tut (kullanıcı seçimi görsün)
+    for (const selId of state.selectedTags) {
+      if (!pageTagMap.has(selId)) {
+        const known = state.tags.find(t => Number(t.id) === Number(selId));
+        if (known) {
+          pageTagMap.set(selId, { id: selId, name: known.name, color: known.color || '#6366f1', count: 0 });
+        }
+      }
+    }
+
+    const tagPosMap = new Map(state.tags.map((t, idx) => [Number(t.id), Number.isFinite(Number(t.position)) ? Number(t.position) : idx]));
+    const displayTags = [...pageTagMap.values()].sort((a, b) => {
+      const pa = tagPosMap.has(a.id) ? tagPosMap.get(a.id) : 999999;
+      const pb = tagPosMap.has(b.id) ? tagPosMap.get(b.id) : 999999;
+      if (pa !== pb) return pa - pb;
+      return a.name.localeCompare(b.name, 'tr');
+    });
+
+    els.tagBarList.innerHTML = '';
+    if (displayTags.length === 0) {
+      const hint = document.createElement('span');
+      hint.className = 'tag-bar-empty';
+      hint.textContent = 'Henüz etiket yok — bir görevin 🏷️ butonundan veya #etiket yazarak ekleyin';
+      els.tagBarList.appendChild(hint);
+    } else {
+      displayTags.forEach(tg => {
+        const isSelected = state.selectedTags.includes(tg.id);
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = `tag-filter-pill ${isSelected ? 'selected' : ''}`;
+        pill.dataset.tagId = tg.id;
+        pill.style.setProperty('--tag-color', tg.color);
+        pill.title = isSelected
+          ? `#${tg.name} filtresini kaldır • Sürükleyerek sırayı değiştirebilirsin`
+          : `#${tg.name} etiketine göre filtrele (${tg.count} görev) • Sürükleyerek sırayı değiştirebilirsin`;
+        pill.innerHTML = `
+          ${isSelected ? '<span class="tag-pill-check">✓</span>' : ''}
+          <span class="tag-pill-hash">#</span><span class="tag-pill-name">${escAttr(tg.name)}</span>
+          <span class="tag-pill-count">${tg.count}</span>
+          <span class="tag-pill-edit" role="button" tabindex="0" data-tag-id="${tg.id}" title="Etiketi düzenle (isim / renk / sil)">✎</span>
+        `;
+        els.tagBarList.appendChild(pill);
+      });
+    }
+
+    // VE / VEYA mod butonlarını güncelle
+    if (els.tagModeToggle) {
+      els.tagModeToggle.querySelectorAll('.tag-mode-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === state.tagMode);
+      });
+      els.tagModeToggle.classList.toggle('is-active-filter', state.selectedTags.length > 1);
+    }
+
+    // Filtre özeti & temizle butonu
+    const active = isTagFilterActive();
+    if (els.tagFilterSummary) {
+      els.tagFilterSummary.classList.toggle('hidden', !active);
+      if (active) {
+        const modePrefix = state.selectedTags.length > 1
+          ? (state.tagMode === 'AND' ? 'VE (Kesişim) • ' : 'VEYA (Birleşim) • ')
+          : '';
+        els.tagFilterSummary.textContent = `${modePrefix}${matchedTasks} / ${totalTasks} görev`;
+      }
+    }
+    if (els.tagSplitBtn) {
+      const canSplit = active && matchedTasks > 0;
+      els.tagSplitBtn.classList.remove('hidden');
+      els.tagSplitBtn.classList.toggle('ready', canSplit);
+      els.tagSplitBtn.textContent = canSplit
+        ? `✂️ Ayrı Görev Listesi Oluştur (${matchedTasks})`
+        : '✂️ Ayrı Görev Listesi Oluştur';
+    }
+    if (els.tagFilterClear) {
+      els.tagFilterClear.classList.toggle('hidden', !active);
+    }
+  }
+
+  async function selectPage(id) {
+    try {
+      const pageChanged = String(state.activeId) !== String(id);
+      state.activeId = id;
+      if (pageChanged) {
+        state.selectedTags = [];
+        state.pageSearch = '';
+        state.frameSearch = {};
+        if (els.pageSearchInput) els.pageSearchInput.value = '';
+      }
+      localStorage.setItem(ACTIVE_PAGE_KEY, String(id));
+
+      const res = await API.getPage(id);
+      state.activePage = res.page;
+      state.blocks = res.blocks || [];
+
+      renderTabs();
+      renderPage();
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+      await start();
+    }
+  }
+
+  async function newPage() {
+    try {
+      const res = await API.createPage('Yeni Sayfa');
+      UI.showToast('Yeni sayfa oluşturuldu! 📄', 'success');
+      await loadPages();
+      await selectPage(res.page.id);
+      els.pageTitleInput.focus();
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+    }
+  }
+
+  // ==========================================
+  // Sayfa Editörü (Serbest Tuval)
+  // ==========================================
+  function renderPage() {
+    els.pagesEmpty.classList.add('hidden');
+    els.pageEditor.classList.remove('hidden');
+    const title = state.activePage.title || '';
+    els.pageTitleInput.value = title;
+    if (els.sidebarPageControls) els.sidebarPageControls.classList.remove('hidden');
+    if (els.headerActivePage) {
+      els.headerActivePage.textContent = title || 'Adsız Sayfa';
+      els.headerActivePage.classList.remove('hidden');
+    }
+    renderTagFilterBar();
+    updateGlobalSearchCounter();
+    renderBlocks();
+  }
+
+  function renderBlocks() {
+    computeGrid();
+    els.blocksList.innerHTML = '';
+    els.blocksList.style.minHeight = '0px';
+
+    if (state.blocks.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'blocks-empty';
+      empty.innerHTML = '<p>Henüz çerçeve yok.</p><p>Aşağıdaki butonlardan <strong>Not Çerçevesi</strong> veya <strong>Görev Listesi Çerçevesi</strong> ekleyin, sonra istediğiniz yere sürükleyin.</p>';
+      els.blocksList.appendChild(empty);
+      return;
+    }
+
+    state.blocks.forEach((block, index) => {
+      els.blocksList.appendChild(createBlockFrame(block, index));
+    });
+
+    // Çerçeveler DOM'a girdikten sonra metin yüksekliklerini ölç (textarea otomatik büyüme)
+    els.blocksList.querySelectorAll('textarea.mini-task-input').forEach(autoGrowTaskInput);
+
+    updateCanvasHeight();
+  }
+
+  function createBlockFrame(block, index) {
+    const frame = document.createElement('div');
+    frame.className = `block-frame block-${block.type}`;
+    frame.dataset.id = block.id;
+    frame.dataset.type = block.type;
+
+    const fs = getFrameSearch(block.id);
+
+    frame.innerHTML = `
+      <div class="block-header">
+        <span class="block-icon grip" title="Buradan tutup sürükleyin">⠿</span>
+        <input class="block-title-input" placeholder="${block.type === 'list' ? 'Görev listesi adı...' : 'Çerçeve başlığı (isteğe bağlı)...'}">
+        <span class="save-hint">Kaydedildi ✔</span>
+        ${block.type === 'note' ? '<button type="button" class="note-search-badge hidden" data-action="note-match-next" title="Sonraki eşleşmeye git"></button>' : ''}
+        <div class="block-actions">
+          <button class="block-btn-action btn-frame-search ${fs.open ? 'active' : ''}" data-action="frame-search" title="Bu çerçevede ara">🔍</button>
+          ${block.type === 'note' ? '<button class="block-btn-action btn-format block-format-btn" data-action="block-format" title="Yazı biçimi (boyut / kalın / italik)">Aa</button>' : ''}
+          ${block.type === 'list' ? '<button class="block-btn-action btn-columns" data-action="columns" title="Kolon Sayısı (görevler yan yana dizilir)">▦</button>' : ''}
+          <button class="block-btn-action btn-color" data-action="color" title="Çerçeve Rengi">🎨</button>
+          <button class="block-btn-action btn-delete" data-action="delete" title="Çerçeveyi Sil">×</button>
+        </div>
+      </div>
+      <div class="block-search-bar ${fs.open ? '' : 'hidden'}">
+        <input type="text" class="block-search-input" placeholder="${block.type === 'note' ? 'Bu notta ara (Enter: sonraki)...' : 'Bu listede ara...'}" autocomplete="off">
+        <span class="block-search-count"></span>
+        ${block.type === 'note' ? `
+          <button type="button" class="block-search-nav" data-action="note-match-prev" title="Önceki eşleşme (Shift+Enter)">‹</button>
+          <button type="button" class="block-search-nav" data-action="note-match-next" title="Sonraki eşleşme (Enter)">›</button>
+        ` : ''}
+        <button type="button" class="block-search-clear" data-action="frame-search-close" title="Aramayı kapat (Esc)">×</button>
+      </div>
+      <div class="color-palette hidden"></div>
+      ${block.type === 'note' ? '<div class="block-format-palette hidden"></div>' : ''}
+      ${block.type === 'list' ? '<div class="columns-palette hidden"></div>' : ''}
+      <div class="block-rz rz-n" data-edge="n" title="Üst kenardan boyutlandır"></div>
+      <div class="block-rz rz-s" data-edge="s" title="Alt kenardan boyutlandır"></div>
+      <div class="block-rz rz-e" data-edge="e" title="Sağ kenardan boyutlandır"></div>
+      <div class="block-rz rz-w" data-edge="w" title="Sol kenardan boyutlandır"></div>
+      <div class="block-rz rz-ne" data-edge="ne" title="Köşeden boyutlandır"></div>
+      <div class="block-rz rz-nw" data-edge="nw" title="Köşeden boyutlandır"></div>
+      <div class="block-rz rz-se" data-edge="se" title="Köşeden boyutlandır"></div>
+      <div class="block-rz rz-sw" data-edge="sw" title="Köşeden boyutlandır"></div>
+    `;
+
+    frame.querySelector('.block-title-input').value = block.title || '';
+    const frameSearchInp = frame.querySelector('.block-search-input');
+    if (frameSearchInp) frameSearchInp.value = fs.query || '';
+
+    // Dinamik optimum genişlik + kullanıcı boyutu + renk
+    frame.style.width = `${block.width ? block.width : GRID.frameW}px`;
+    if (block.height) {
+      frame.style.height = `${block.height}px`;
+    }
+    if (block.color) {
+      frame.style.borderLeftColor = block.color;
+    }
+    renderColorPalette(frame.querySelector('.color-palette'), block);
+    if (block.type === 'list') {
+      renderColumnsPalette(frame.querySelector('.columns-palette'), block);
+    }
+
+    // Konum: kaydedilmiş varsa onu kullan, yoksa grid varsayılanı
+    const def = defaultPos(index);
+    const px = (block.pos_x !== null && block.pos_x !== undefined) ? block.pos_x : def.x;
+    const py = (block.pos_y !== null && block.pos_y !== undefined) ? block.pos_y : def.y;
+    frame.style.left = `${px}px`;
+    frame.style.top = `${py}px`;
+
+    if (block.type === 'note') {
+      const textarea = document.createElement('textarea');
+      textarea.className = 'block-note-input';
+      textarea.rows = 8;
+      textarea.placeholder = 'Bu çerçeve içine notunuzu yazın... (otomatik kaydedilir)';
+      textarea.value = block.content || '';
+      frame.appendChild(textarea);
+      renderBlockFormatPalette(frame.querySelector('.block-format-palette'), block);
+      updateNoteFrameSearchUI(frame, block);
+    } else {
+      const cols = Math.max(1, Math.min(3, Number(block.columns) || 1));
+      const listBody = document.createElement('div');
+      listBody.className = 'block-list-body';
+      listBody.innerHTML = `
+        <div class="add-task-bar">
+          <input class="add-task-input" placeholder="Görev ekle (#etiket destekler), Enter'a basın..." maxlength="200">
+        </div>
+        <div class="block-tasks cols-${cols}"></div>
+      `;
+      frame.appendChild(listBody);
+      renderBlockTasks(listBody.querySelector('.block-tasks'), block.tasks || [], block.columns, block.id, frame);
+    }
+
+    return frame;
+  }
+
+  // Çerçevenin kolon seçici paletini çizer (1 / 2 / 3 kolon)
+  function renderColumnsPalette(container, block) {
+    if (!container) return;
+    const current = Math.max(1, Math.min(3, Number(block.columns) || 1));
+    container.innerHTML = `
+      <span class="fmt-label">Kolon:</span>
+      <button class="col-opt ${current === 1 ? 'active' : ''}" data-action="set-columns" data-cols="1" title="Tek kolon (alt alta)">1</button>
+      <button class="col-opt ${current === 2 ? 'active' : ''}" data-action="set-columns" data-cols="2" title="2 kolon (yan yana)">2</button>
+      <button class="col-opt ${current === 3 ? 'active' : ''}" data-action="set-columns" data-cols="3" title="3 kolon (yan yana)">3</button>
+    `;
+  }
+
+  // Çerçeveye renk paleti (varsayılan + renk seçenekleri) çizer
+  function renderColorPalette(container, block) {
+    if (!container) return;
+    const colors = [
+      '#6366f1', // indigo
+      '#3b82f6', // mavi
+      '#06b6d4', // camgöbeği
+      '#10b981', // yeşil
+      '#84cc16', // limon
+      '#f59e0b', // turuncu
+      '#ef4444', // kırmızı
+      '#ec4899', // pembe
+      '#8b5cf6', // mor
+      '#6b7280'  // gri
+    ];
+
+    container.innerHTML = '';
+
+    const defaultBtn = document.createElement('button');
+    defaultBtn.className = 'color-swatch default-swatch';
+    defaultBtn.dataset.action = 'set-color';
+    defaultBtn.dataset.color = '';
+    defaultBtn.title = 'Varsayılan renk (tip rengi)';
+    container.appendChild(defaultBtn);
+
+    colors.forEach(c => {
+      const swatch = document.createElement('button');
+      swatch.className = 'color-swatch';
+      swatch.dataset.action = 'set-color';
+      swatch.dataset.color = c;
+      swatch.style.background = c;
+      swatch.title = c;
+      if (block.color && block.color.toLowerCase() === c) {
+        swatch.classList.add('selected');
+      }
+      container.appendChild(swatch);
+    });
+  }
+
+  function renderBlockTasks(container, tasks, columns = 1, blockId = null, frameEl = null) {
+    container.innerHTML = '';
+
+    const frame = frameEl || container.closest('.block-frame');
+    const resolvedBlockId = blockId !== null ? blockId : (frame ? frame.dataset.id : null);
+    const fs = resolvedBlockId ? getFrameSearch(resolvedBlockId) : null;
+    const localQuery = fs ? (fs.query || '').trim() : '';
+    const globalQuery = (state.pageSearch || '').trim();
+    const hasSearch = !!(localQuery || globalQuery);
+    const filteringByTags = isTagFilterActive();
+
+    const updateFrameListSearchUI = (visibleCount, totalCount) => {
+      if (!frame) return;
+      const countEl = frame.querySelector('.block-search-count');
+      if (countEl) {
+        if (localQuery) {
+          countEl.textContent = `${visibleCount} / ${totalCount}`;
+          countEl.classList.toggle('zero', visibleCount === 0);
+        } else {
+          countEl.textContent = '';
+          countEl.classList.remove('zero');
+        }
+      }
+      if (globalQuery) {
+        const blockObj = state.blocks.find(b => b.id == resolvedBlockId);
+        const titleHit = blockObj && trLower(blockObj.title || '').includes(trLower(globalQuery));
+        frame.classList.toggle('search-hit-frame', visibleCount > 0 || !!titleHit);
+        frame.classList.toggle('search-no-match', visibleCount === 0 && !titleHit);
+      } else {
+        frame.classList.remove('search-hit-frame', 'search-no-match');
+      }
+    };
+
+    if (!tasks || tasks.length === 0) {
+      updateFrameListSearchUI(0, 0);
+      const hint = document.createElement('div');
+      hint.className = 'block-tasks-empty';
+      hint.textContent = 'Bu listede henüz görev yok. Yukarıya yazıp Enter\'a basın.';
+      container.appendChild(hint);
+      return;
+    }
+
+    const visibleTasks = (filteringByTags || hasSearch)
+      ? tasks.filter(t => (
+        (!filteringByTags || taskMatchesTagFilter(t)) &&
+        (!globalQuery || taskMatchesText(t, globalQuery)) &&
+        (!localQuery || taskMatchesText(t, localQuery))
+      ))
+      : tasks;
+
+    updateFrameListSearchUI(visibleTasks.length, tasks.length);
+
+    if ((filteringByTags || hasSearch) && visibleTasks.length === 0) {
+      const hint = document.createElement('div');
+      hint.className = 'block-tasks-empty filtered-empty';
+      if (hasSearch && filteringByTags) {
+        hint.textContent = 'Seçili etiketler ve aramayla eşleşen görev yok.';
+      } else if (hasSearch) {
+        hint.textContent = 'Aramayla eşleşen görev yok.';
+      } else {
+        hint.textContent = 'Seçili etiketlerle eşleşen görev yok.';
+      }
+      container.appendChild(hint);
+      return;
+    }
+
+    // Sıralı ağaç: alt görevler (parent_id kendinden önceki üst görevin ardına) yerleştirilir
+    const ordered = orderTasksWithSubtasks(visibleTasks);
+    const cols = Math.max(1, Math.min(3, Number(columns) || 1));
+    if (cols === 1) {
+      ordered.forEach(item => {
+        const row = createMiniTaskRow(item.task, item.isSub);
+        if (hasSearch) row.classList.add('search-hit');
+        container.appendChild(row);
+      });
+    } else {
+      // Her kolon bağımsız yığın. Üst seviye görevler round-robin dağıtılır;
+      // alt görevler DAIMA üstünün sahiplenmiş olduğu kolonda, onun altında durur.
+      const colDivs = [];
+      for (let i = 0; i < cols; i++) {
+        const c = document.createElement('div');
+        c.className = 'task-col';
+        container.appendChild(c);
+        colDivs.push(c);
+      }
+      let topLevelCount = 0;
+      const colOfParent = {}; // üst görev id -> kolon sırası
+      ordered.forEach(item => {
+        const row = createMiniTaskRow(item.task, item.isSub);
+        if (hasSearch) row.classList.add('search-hit');
+        if (item.isSub && colOfParent[item.task.parent_id] !== undefined) {
+          colDivs[colOfParent[item.task.parent_id]].appendChild(row);
+        } else if (item.isSub) {
+          colDivs[topLevelCount % cols].appendChild(row); // üstü filtrede gizlenmiş alt görev
+          topLevelCount++;
+        } else {
+          colOfParent[item.task.id] = topLevelCount % cols;
+          colDivs[colOfParent[item.task.id]].appendChild(row);
+          topLevelCount++;
+        }
+      });
+    }
+
+    container.querySelectorAll('textarea.mini-task-input').forEach(autoGrowTaskInput);
+  }
+
+  // Çok satırlı görev metni: yüksekliği içeriğe göre büyüt (taşan yazı alt satıra akar)
+  function autoGrowTaskInput(el) {
+    if (!el || el.tagName !== 'TEXTAREA' || !el.isConnected) return;
+    el.style.height = 'auto';
+    const maxH = 200; // aşırı uzun metinlerde çerçeveyi şişirmeyesin → kaydırmalı
+    if (el.scrollHeight > maxH) {
+      el.style.height = `${maxH}px`;
+      el.style.overflowY = 'auto';
+    } else {
+      el.style.height = `${el.scrollHeight}px`;
+      el.style.overflowY = 'hidden';
+    }
+  }
+
+  // Düz görev dizisini ağaç sırasına çevirir:
+  // alt görevler (parent_id) kendi üst görevinin hemen ardına eklenir.
+  // Filtreleme nedeniyle üstü gizlenmiş alt görevler de görünür kalır.
+  function orderTasksWithSubtasks(tasks) {
+    const presentIds = new Set(tasks.map(t => t.id));
+    const childrenOf = {};
+    const orphanSubs = [];
+    for (const t of tasks) {
+      if (t.parent_id) {
+        if (presentIds.has(t.parent_id)) {
+          (childrenOf[t.parent_id] = childrenOf[t.parent_id] || []).push(t);
+        } else {
+          orphanSubs.push(t);
+        }
+      }
+    }
+    const out = [];
+    for (const t of tasks) {
+      if (t.parent_id) continue; // alt görevler üstlerinin ardında işlenir
+      out.push({ task: t, isSub: false });
+      for (const c of (childrenOf[t.id] || [])) {
+        out.push({ task: c, isSub: true });
+      }
+    }
+    for (const orphan of orphanSubs) {
+      out.push({ task: orphan, isSub: true });
+    }
+    return out;
+  }
+
+  function createMiniTaskRow(task, isSub = false) {
+    const row = document.createElement('div');
+    const taskTags = Array.isArray(task.tags) ? task.tags : [];
+    row.className = `mini-task ${isSub ? 'subtask' : ''} ${task.is_completed ? 'completed' : ''}`;
+    row.dataset.id = task.id;
+
+    row.innerHTML = `
+      <div class="mini-task-main">
+        <span class="mini-drag-handle" title="Sürükleyerek sırayı değiştirin">⋮⋮</span>
+        <button class="mini-check-btn" data-action="toggle" title="${task.is_completed ? 'Tiki kaldır (geri al)' : 'Tamamlandı işaretle (saat kaydedilir)'}">
+          <div class="checkbox-circle mini ${task.is_completed ? 'done' : ''}">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </div>
+        </button>
+        <textarea class="mini-task-input ${task.is_completed ? 'done' : ''}" rows="1" maxlength="2000"></textarea>
+        <span class="mini-task-time" title="Tamamlanma Saati"></span>
+        <button class="mini-tag-btn ${taskTags.length ? 'has-tags' : ''}" data-action="tags" title="Etiket ekle / düzenle">🏷️</button>
+        <button class="mini-sub-btn ${isSub ? 'is-sub' : ''}" data-action="add-subtask" title="Alt görev ekle ↳ (ya da satıra yazıp Tab'a basın)">↳</button>
+        <button class="mini-format-btn" data-action="format" title="Yazı biçimi (boyut / kalın / italik)">Aa</button>
+        <button class="mini-delete-btn" data-action="delete" title="Görevi Sil">×</button>
+      </div>
+      <div class="mini-task-tags ${taskTags.length ? '' : 'hidden'}"></div>
+      <div class="mini-format-palette hidden"></div>
+      <div class="mini-tag-palette hidden"></div>
+    `;
+
+    row.querySelector('.mini-task-input').value = task.title || '';
+
+    if (task.is_completed && task.completed_at) {
+      row.querySelector('.mini-task-time').textContent =
+        `✔ ${UI.formatDate(task.completed_at)} (${UI.formatRelativeTime(task.completed_at)})`;
+    }
+
+    renderMiniTaskTags(row, task);
+    renderFormatPalette(row.querySelector('.mini-format-palette'), task);
+
+    return row;
+  }
+
+  function renderMiniTaskTags(row, task) {
+    if (!row) return;
+    const tagsWrap = row.querySelector('.mini-task-tags');
+    const tagBtn = row.querySelector('.mini-tag-btn');
+    const taskTags = Array.isArray(task.tags) ? task.tags : [];
+
+    if (tagBtn) tagBtn.classList.toggle('has-tags', taskTags.length > 0);
+    if (!tagsWrap) return;
+
+    tagsWrap.innerHTML = '';
+    tagsWrap.classList.toggle('hidden', taskTags.length === 0);
+
+    taskTags.forEach(tg => {
+      const isSelected = state.selectedTags.includes(Number(tg.id));
+      const chip = document.createElement('span');
+      chip.className = `mini-tag-chip ${isSelected ? 'active-filter' : ''}`;
+      chip.style.setProperty('--tag-color', tg.color || '#6366f1');
+      chip.innerHTML = `
+        <button type="button" class="mini-tag-chip-label" data-action="filter-tag" data-tag-id="${tg.id}" title="Bu etikete göre filtrele">#${escAttr(tg.name)}</button>
+        <button type="button" class="mini-tag-remove" data-action="remove-task-tag" data-tag-name="${escAttr(tg.name)}" title="Bu etiketi görevden kaldır">×</button>
+      `;
+      tagsWrap.appendChild(chip);
+    });
+  }
+
+  function renderTagPalette(palette, task) {
+    if (!palette || !task) return;
+    const taskTags = Array.isArray(task.tags) ? task.tags : [];
+    const taskTagNamesLower = new Set(taskTags.map(t => t.name.toLowerCase()));
+    const suggestions = state.tags.filter(t => !taskTagNamesLower.has(t.name.toLowerCase()));
+
+    palette.innerHTML = `
+      <div class="tag-palette-header">
+        <span class="fmt-label">Görev Etiketleri</span>
+      </div>
+      <div class="tag-palette-current">
+        ${taskTags.length
+          ? taskTags.map(tg => `
+              <span class="tag-pal-chip" style="--tag-color: ${escAttr(tg.color || '#6366f1')};">
+                #${escAttr(tg.name)}
+                <button type="button" class="tag-pal-rm" data-action="remove-task-tag" data-tag-name="${escAttr(tg.name)}" title="Kaldır">×</button>
+              </span>
+            `).join('')
+          : '<span class="tag-pal-empty">Etiket atanmamış</span>'
+        }
+      </div>
+      <div class="tag-palette-input-row">
+        <input type="text" class="tag-palette-input" placeholder="Yeni etiket yaz, Enter..." maxlength="40" autocomplete="off">
+        <button type="button" class="tag-palette-add-btn" data-action="submit-task-tag">Ekle</button>
+      </div>
+      ${suggestions.length ? `
+        <div class="tag-palette-suggestions">
+          <span class="tag-pal-sug-title">Hızlı ekle:</span>
+          ${suggestions.map(tg => `
+            <button type="button" class="tag-pal-sug-btn" data-action="add-existing-tag" data-tag-name="${escAttr(tg.name)}" style="--tag-color: ${escAttr(tg.color || '#6366f1')};">
+              + #${escAttr(tg.name)}
+            </button>
+          `).join('')}
+        </div>
+      ` : ''}
+    `;
+  }
+
+  async function updateTaskTags(row, frame, nextTagNames, keepPaletteOpen = false) {
+    if (!row || !frame) return;
+    const block = state.blocks.find(b => b.id == frame.dataset.id);
+    const task = block && (block.tasks || []).find(t => t.id == row.dataset.id);
+    if (!task) return;
+
+    try {
+      const res = await API.updateTask(task.id, { tags: nextTagNames });
+      if (res.task && Array.isArray(res.task.tags)) {
+        task.tags = res.task.tags;
+      } else if (nextTagNames.length > 0) {
+        UI.showToast('Sunucu etiket desteği yanıt vermedi. Lütfen sunucuyu yeniden başlatın.', 'error');
+        return;
+      } else {
+        task.tags = [];
+      }
+      await loadUserTags();
+      renderTagFilterBar();
+
+      // Filtre aktifse ve görev artık filtreye uymuyorsa çerçeveyi yeniden çiz
+      if (isTagFilterActive() && !taskMatchesTagFilter(task)) {
+        renderBlockTasksForFrame(frame, block);
+        setSaveHint(frame, 'Etiket güncellendi ✔');
+        return;
+      }
+
+      renderMiniTaskTags(row, task);
+      const palette = row.querySelector('.mini-tag-palette');
+      if (palette && keepPaletteOpen) {
+        renderTagPalette(palette, task);
+        palette.classList.remove('hidden');
+        const inp = palette.querySelector('.tag-palette-input');
+        if (inp) inp.focus();
+      }
+      setSaveHint(frame, 'Etiket kaydedildi ✔');
+      updateCanvasHeight();
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+    }
+  }
+
+  // Mini görev yazısına biçimi uygular (satır yüksekliği içeriğe göre kendiliğinden uyarlanır)
+  function applyTaskFormat(row, task) {
+    const input = row.querySelector('.mini-task-input');
+    if (!input) return;
+
+    if (task.font_size) {
+      input.style.fontSize = `${task.font_size}px`;
+    } else {
+      input.style.removeProperty('font-size');
+    }
+    input.style.fontWeight = task.is_bold ? '700' : '';
+    input.style.fontStyle = task.is_italic ? 'italic' : '';
+
+    // Boyut değişince metnin farklı sayıda satıra taşma ihtimali var → yeniden ölç
+    autoGrowTaskInput(input);
+
+    // Paletteki seçili durumları yansıt
+    row.querySelectorAll('.mini-format-palette .fmt-btn').forEach(btn => {
+      const fmt = btn.dataset.fmt;
+      let active = false;
+      if (fmt === 'size') active = Number(btn.dataset.size) === Number(task.font_size);
+      else if (fmt === 'bold') active = !!task.is_bold;
+      else if (fmt === 'italic') active = !!task.is_italic;
+      btn.classList.toggle('active', active);
+    });
+  }
+
+  // Görev satırı biçim paletini çizer (boyut + B + I)
+  function renderFormatPalette(container, task) {
+    if (!container) return;
+    container.innerHTML = `
+      <button class="fmt-btn" data-fmt="size" data-size="12" title="Küçük yazı">A₂</button>
+      <button class="fmt-btn" data-fmt="size" data-size="14" title="Normal yazı">A</button>
+      <button class="fmt-btn" data-fmt="size" data-size="18" title="Büyük yazı">A⁺</button>
+      <button class="fmt-btn" data-fmt="size" data-size="22" title="Çok büyük yazı">A⁺⁺</button>
+      <span class="fmt-sep"></span>
+      <button class="fmt-btn" data-fmt="bold" title="Kalın"><strong>B</strong></button>
+      <button class="fmt-btn" data-fmt="italic" title="İtalik"><em>I</em></button>
+    `;
+
+    applyTaskFormat(container.closest('.mini-task'), task);
+  }
+
+  // ==========================================
+  // Not Çerçevesi Yazı Biçimi (çerçeve başına Aa)
+  // ==========================================
+  function applyBlockFormat(frame, block) {
+    const note = frame.querySelector('.block-note-input');
+    if (!note) return;
+
+    if (block.font_size) {
+      note.style.fontSize = `${block.font_size}px`;
+    } else {
+      note.style.removeProperty('font-size');
+    }
+    note.style.fontWeight = block.is_bold ? '700' : '';
+    note.style.fontStyle = block.is_italic ? 'italic' : '';
+
+    // Paletteki seçili durumları yansıt
+    frame.querySelectorAll('.block-format-palette .fmt-btn').forEach(btn => {
+      const fmt = btn.dataset.fmt;
+      let active = false;
+      if (fmt === 'size') active = Number(btn.dataset.size) === Number(block.font_size);
+      else if (fmt === 'bold') active = !!block.is_bold;
+      else if (fmt === 'italic') active = !!block.is_italic;
+      btn.classList.toggle('active', active);
+    });
+  }
+
+  // Not çerçevesi biçim paletini çizer
+  function renderBlockFormatPalette(container, block) {
+    if (!container) return;
+    container.innerHTML = `
+      <button class="fmt-btn" data-fmt="size" data-size="12" title="Küçük yazı">A₂</button>
+      <button class="fmt-btn" data-fmt="size" data-size="14" title="Normal yazı">A</button>
+      <button class="fmt-btn" data-fmt="size" data-size="18" title="Büyük yazı">A⁺</button>
+      <button class="fmt-btn" data-fmt="size" data-size="22" title="Çok büyük yazı">A⁺⁺</button>
+      <span class="fmt-sep"></span>
+      <button class="fmt-btn" data-fmt="bold" title="Kalın"><strong>B</strong></button>
+      <button class="fmt-btn" data-fmt="italic" title="İtalik"><em>I</em></button>
+      <span class="fmt-sep"></span>
+      <button class="fmt-btn fmt-reset" data-fmt="reset" title="Bu çerçevenin biçimini sıfırla">↺ Sıfırla</button>
+    `;
+
+    applyBlockFormat(container.closest('.block-frame'), block);
+  }
+
+  // ==========================================
+  // Sayfa Geneli Yazı Biçimi (tüm görevlere tek tıkla)
+  // ==========================================
+  function setupFormatAll() {
+    if (!els.formatAllBtn || !els.formatAllPalette) return;
+
+    els.formatAllPalette.innerHTML = `
+      <span class="fmt-label">Tüm çerçevelere uygula:</span>
+      <button class="fmt-btn" data-fmt="size" data-size="12" title="Küçük yazı">A₂</button>
+      <button class="fmt-btn" data-fmt="size" data-size="14" title="Normal yazı">A</button>
+      <button class="fmt-btn" data-fmt="size" data-size="18" title="Büyük yazı">A⁺</button>
+      <button class="fmt-btn" data-fmt="size" data-size="22" title="Çok büyük yazı">A⁺⁺</button>
+      <span class="fmt-sep"></span>
+      <button class="fmt-btn" data-fmt="bold" title="Tümünü kalın yap / kaldır"><strong>B</strong></button>
+      <button class="fmt-btn" data-fmt="italic" title="Tümünü italik yap / kaldır"><em>I</em></button>
+      <span class="fmt-sep"></span>
+      <button class="fmt-btn fmt-reset" data-fmt="reset" title="Tüm biçimleri kaldır (varsayılana dön)">↺ Sıfırla</button>
+    `;
+
+    els.formatAllBtn.addEventListener('click', () => {
+      els.formatAllPalette.classList.toggle('hidden');
+    });
+
+    els.formatAllPalette.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      await applyFormatToAll(btn.dataset.fmt, btn.dataset.size);
+    });
+  }
+
+  // Aktif sayfadaki TÜM görevlere VE not çerçevelerine biçim uygular
+  async function applyFormatToAll(fmt, sizeValue) {
+    const tasks = [];
+    const notes = [];
+    state.blocks.forEach(b => {
+      (b.tasks || []).forEach(t => tasks.push(t));
+      if (b.type === 'note') notes.push(b);
+    });
+
+    if (!tasks.length && !notes.length) {
+      UI.showToast('Bu sayfada görev veya not çerçevesi bulunmuyor.', 'info');
+      return;
+    }
+
+    const count = tasks.length + notes.length;
+
+    try {
+      if (fmt === 'reset') {
+        await Promise.all(tasks.map(t => API.updateTask(t.id, { font_size: null, is_bold: 0, is_italic: 0 })));
+        await Promise.all(notes.map(b => API.updateBlock(b.id, { font_size: null, is_bold: 0, is_italic: 0 })));
+        UI.showToast(`Sayfadaki ${count} öğenin biçimi sıfırlandı. ↺`, 'success');
+      } else if (fmt === 'size') {
+        const size = Number(sizeValue);
+        // Tümü zaten bu boyuttaysa varsayılana dön
+        const allSame = [...tasks.map(t => Number(t.font_size)), ...notes.map(b => Number(b.font_size))]
+          .every(v => v === size);
+        const fs = allSame ? null : size;
+        await Promise.all(tasks.map(t => API.updateTask(t.id, { font_size: fs })));
+        await Promise.all(notes.map(b => API.updateBlock(b.id, { font_size: fs })));
+        UI.showToast(fs ? `Sayfadaki tüm yazılar ${fs}px yapıldı. 🅰` : 'Yazı boyutu varsayılana döndürüldü.', 'success');
+      } else {
+        const flag = fmt === 'bold' ? 'is_bold' : 'is_italic';
+        const turnOn = [...tasks, ...notes].some(x => !x[flag]); // biri bile kapalıysa hepsini aç
+        await Promise.all(tasks.map(t => API.updateTask(t.id, { [flag]: turnOn ? 1 : 0 })));
+        await Promise.all(notes.map(b => API.updateBlock(b.id, { [flag]: turnOn ? 1 : 0 })));
+        UI.showToast(
+          turnOn
+            ? `Sayfadaki tüm yazılar ${fmt === 'bold' ? 'kalın' : 'italik'} yapıldı. 🅰`
+            : `${fmt === 'bold' ? 'Kalın' : 'İtalik'} tüm yazılardan kaldırıldı.`,
+          'success'
+        );
+      }
+
+      els.formatAllPalette.classList.add('hidden');
+      await selectPage(state.activeId);
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+    }
+  }
+
+  // ==========================================
+  // Serbest Sürükle-Bırak (Pointer Events, mobil + masaüstü)
+  // ==========================================
+  function setupDragAndDrop() {
+    let dragCtx = null;
+
+    els.blocksList.addEventListener('pointerdown', (e) => {
+      const header = e.target.closest('.block-header');
+      if (!header) return;
+      // Kutu içindeki buton/input'lardan sürüklemeyi başlatma
+      if (e.target.closest('input, button, textarea')) return;
+
+      const frame = header.closest('.block-frame');
+      if (!frame) return;
+
+      e.preventDefault();
+      try { header.setPointerCapture(e.pointerId); } catch (_) { /* yoksay */ }
+
+      dragCtx = {
+        frame,
+        blockId: frame.dataset.id,
+        grabX: (e.clientX - els.blocksList.getBoundingClientRect().left + els.blocksList.scrollLeft) - frame.offsetLeft,
+        grabY: (e.clientY - els.blocksList.getBoundingClientRect().top + els.blocksList.scrollTop) - frame.offsetTop
+      };
+      header.classList.add('dragging');
+      frame.classList.add('dragging');
+    });
+
+    els.blocksList.addEventListener('pointermove', (e) => {
+      if (!dragCtx) return;
+      const rect = els.blocksList.getBoundingClientRect();
+      let x = e.clientX - rect.left + els.blocksList.scrollLeft - dragCtx.grabX;
+      let y = e.clientY - rect.top + els.blocksList.scrollTop - dragCtx.grabY;
+
+      x = Math.max(0, x);
+      y = Math.max(0, y);
+
+      dragCtx.frame.style.left = `${x}px`;
+      dragCtx.frame.style.top = `${y}px`;
+    });
+
+    async function endDrag(e) {
+      if (!dragCtx) return;
+      const { frame, blockId } = dragCtx;
+      const header = frame.querySelector('.block-header');
+      header.classList.remove('dragging');
+      frame.classList.remove('dragging');
+      dragCtx = null;
+
+      const x = parseInt(frame.style.left, 10) || 0;
+      const y = parseInt(frame.style.top, 10) || 0;
+
+      const block = state.blocks.find(b => b.id == blockId);
+      if (block) {
+        block.pos_x = x;
+        block.pos_y = y;
+      }
+
+      try {
+        await API.updateBlock(blockId, { pos_x: x, pos_y: y });
+        setSaveHint(frame, 'Konum kaydedildi ✔');
+      } catch (err) {
+        UI.showToast(err.message, 'error');
+      }
+      updateCanvasHeight();
+    }
+
+    els.blocksList.addEventListener('pointerup', endDrag);
+    els.blocksList.addEventListener('pointercancel', endDrag);
+  }
+
+  // ==========================================
+  // Görev Sürükle-Bırak Sıralama (Tek/Çok Kolon & Çerçeveler Arası)
+  // ==========================================
+  function setupTaskDragAndDrop() {
+    let ctx = null;
+
+    function clearDropIndicators() {
+      els.blocksList.querySelectorAll('.mini-task.drop-before, .mini-task.drop-after').forEach(el => {
+        el.classList.remove('drop-before', 'drop-after');
+      });
+      els.blocksList.querySelectorAll('.block-frame.task-drop-target').forEach(el => {
+        el.classList.remove('task-drop-target');
+      });
+      els.blocksList.querySelectorAll('.block-tasks.drop-into-empty').forEach(el => {
+        el.classList.remove('drop-into-empty');
+      });
+    }
+
+    function cleanupDrag() {
+      if (!ctx) return;
+      clearDropIndicators();
+      if (ctx.ghost && ctx.ghost.parentNode) ctx.ghost.remove();
+      els.blocksList.querySelectorAll('.mini-task.is-dragging').forEach(el => {
+        el.classList.remove('is-dragging');
+      });
+      document.body.classList.remove('task-dragging');
+      ctx = null;
+    }
+
+    function findListFrameAt(clientX, clientY) {
+      const frames = [...els.blocksList.querySelectorAll('.block-frame[data-type="list"]')];
+      let matched = null;
+      for (const f of frames) {
+        const r = f.getBoundingClientRect();
+        if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+          matched = f; // üst üste binen varsa DOM'da üstte olanı seç
+        }
+      }
+      return matched;
+    }
+
+    function findDropTarget(frame, clientX, clientY, movingIdSet, isCompletedGroup) {
+      const block = state.blocks.find(b => b.id == frame.dataset.id);
+      if (!block) return null;
+      const taskById = new Map((block.tasks || []).map(t => [String(t.id), t]));
+      const rows = [...frame.querySelectorAll('.mini-task:not(.pending)')].filter(r => {
+        const id = String(r.dataset.id);
+        if (movingIdSet.has(id)) return false;
+        const t = taskById.get(id);
+        if (!t) return false;
+        return Boolean(t.is_completed) === Boolean(isCompletedGroup);
+      });
+
+      if (rows.length === 0) {
+        return { frame, block, row: null, taskId: null, pos: 'end' };
+      }
+
+      // Çok kolonlu düzende önce yatay olarak imlecin bulunduğu kolondaki satırları önceliklendir
+      const sameColRows = rows.filter(r => {
+        const rect = r.getBoundingClientRect();
+        return clientX >= rect.left - 12 && clientX <= rect.right + 12;
+      });
+      const pool = sameColRows.length > 0 ? sameColRows : rows;
+
+      let bestRow = null;
+      let bestDist = Infinity;
+      for (const r of pool) {
+        const rect = r.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const dx = sameColRows.length > 0 ? 0 : (clientX - cx);
+        const dy = clientY - cy;
+        const dist = dx * dx + dy * dy;
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestRow = r;
+        }
+      }
+
+      if (!bestRow) return null;
+      const rect = bestRow.getBoundingClientRect();
+      const pos = clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+      return { frame, block, row: bestRow, taskId: String(bestRow.dataset.id), pos };
+    }
+
+    els.blocksList.addEventListener('pointerdown', (e) => {
+      const handle = e.target.closest('.mini-drag-handle');
+      if (!handle) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      const row = handle.closest('.mini-task');
+      const frame = handle.closest('.block-frame[data-type="list"]');
+      if (!row || !frame || row.classList.contains('pending')) return;
+
+      const sourceBlock = state.blocks.find(b => b.id == frame.dataset.id);
+      const task = sourceBlock && (sourceBlock.tasks || []).find(t => t.id == row.dataset.id);
+      if (!task) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      closeAllPalettes();
+
+      // Üst görev sürükleniyorsa kendi alt görevlerini de beraberinde paketle
+      const children = !task.parent_id
+        ? (sourceBlock.tasks || []).filter(t => String(t.parent_id) === String(task.id))
+        : [];
+      const movingTasks = [task, ...children];
+      const movingIdSet = new Set(movingTasks.map(t => String(t.id)));
+
+      ctx = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        active: false,
+        task,
+        movingTasks,
+        movingIdSet,
+        sourceFrame: frame,
+        sourceBlock,
+        ghost: null,
+        dropTarget: null
+      };
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!ctx) return;
+
+      if (!ctx.active) {
+        const dx = e.clientX - ctx.startX;
+        const dy = e.clientY - ctx.startY;
+        if (Math.hypot(dx, dy) < 4) return;
+
+        ctx.active = true;
+        document.body.classList.add('task-dragging');
+
+        // Sürüklenen satır (ve varsa alt görevleri) yer tutucu görünümüne geçsin
+        ctx.movingIdSet.forEach(id => {
+          const el = ctx.sourceFrame.querySelector(`.mini-task[data-id="${id}"]`);
+          if (el) el.classList.add('is-dragging');
+        });
+
+        // Yüzen önizleme kartı (ghost)
+        const ghost = document.createElement('div');
+        ghost.className = 'task-drag-ghost';
+        const extraSubs = ctx.movingTasks.length - 1;
+        ghost.innerHTML = `
+          <span class="ghost-grip">⋮⋮</span>
+          <span class="ghost-title">${escAttr(ctx.task.title || '')}</span>
+          ${extraSubs > 0 ? `<span class="ghost-subs">+${extraSubs} alt</span>` : ''}
+        `;
+        document.body.appendChild(ghost);
+        ctx.ghost = ghost;
+      }
+
+      if (ctx.ghost) {
+        ctx.ghost.style.transform = `translate3d(${e.clientX + 14}px, ${e.clientY - 18}px, 0)`;
+      }
+
+      clearDropIndicators();
+      const targetFrame = findListFrameAt(e.clientX, e.clientY);
+      if (!targetFrame) {
+        ctx.dropTarget = null;
+        return;
+      }
+
+      // Liste kenarına yaklaşıldığında otomatik kaydır
+      const listEl = targetFrame.querySelector('.block-tasks');
+      if (listEl) {
+        const lr = listEl.getBoundingClientRect();
+        if (e.clientY < lr.top + 28) listEl.scrollTop -= 12;
+        else if (e.clientY > lr.bottom - 28) listEl.scrollTop += 12;
+      }
+
+      if (targetFrame !== ctx.sourceFrame) {
+        targetFrame.classList.add('task-drop-target');
+      }
+
+      const target = findDropTarget(targetFrame, e.clientX, e.clientY, ctx.movingIdSet, ctx.task.is_completed);
+      ctx.dropTarget = target;
+      if (target && target.row) {
+        target.row.classList.add(target.pos === 'before' ? 'drop-before' : 'drop-after');
+      } else if (target && listEl) {
+        listEl.classList.add('drop-into-empty');
+      }
+    });
+
+    async function finishTaskDrag() {
+      if (!ctx) return;
+      const drag = ctx;
+      const wasActive = drag.active;
+      const target = drag.dropTarget;
+      cleanupDrag();
+
+      if (!wasActive || !target || !target.block) return;
+
+      const sourceBlock = drag.sourceBlock;
+      const targetBlock = target.block;
+      const isCrossFrame = String(sourceBlock.id) !== String(targetBlock.id);
+      const draggedTask = drag.task;
+      const origParentId = draggedTask.parent_id ? Number(draggedTask.parent_id) : null;
+
+      // Eski diziyi yedekle (hata olursa geri döneriz)
+      const prevSourceTasks = [...(sourceBlock.tasks || [])];
+      const prevTargetTasks = isCrossFrame ? [...(targetBlock.tasks || [])] : prevSourceTasks;
+
+      // 1) Kaynak listeden sürüklenen öğeleri çıkar
+      sourceBlock.tasks = (sourceBlock.tasks || []).filter(t => !drag.movingIdSet.has(String(t.id)));
+      const nextTargetList = isCrossFrame ? [...(targetBlock.tasks || [])] : [...sourceBlock.tasks];
+
+      // 2) Alt görev sürükleniyorsa yeni parent_id ilişkisini hedefe göre belirle
+      let nextParentId = origParentId;
+      let parentChanged = false;
+      if (origParentId !== null) {
+        const targetTaskObj = target.taskId
+          ? nextTargetList.find(t => String(t.id) === String(target.taskId))
+          : null;
+
+        if (targetTaskObj && targetTaskObj.parent_id) {
+          // Başka bir alt görevin yanına bırakıldı → aynı üst görevin altına bağlan
+          nextParentId = Number(targetTaskObj.parent_id);
+        } else if (targetTaskObj && target.pos === 'after' && Number(targetTaskObj.id) === origParentId && !isCrossFrame) {
+          // Kendi üst görevinin hemen altına bırakıldı → üst görevine bağlı ilk alt görev olarak kal
+          nextParentId = origParentId;
+        } else {
+          // Üst seviye bir görevin üstüne/yanına veya başka çerçeveye bırakıldı → üst seviye görev olsun
+          nextParentId = null;
+        }
+        if (nextParentId !== origParentId) {
+          draggedTask.parent_id = nextParentId;
+          parentChanged = true;
+        }
+      }
+
+      // 3) Hedef listede doğru konuma yerleştir
+      let insertIdx = nextTargetList.length;
+      if (target.taskId) {
+        const idx = nextTargetList.findIndex(t => String(t.id) === String(target.taskId));
+        if (idx >= 0) {
+          insertIdx = target.pos === 'before' ? idx : idx + 1;
+          // Üst seviye bir görevi başka bir üst görevin ALTINA bırakırken, o üst görevin alt görevlerini bölme
+          if (target.pos === 'after' && !draggedTask.parent_id) {
+            const anchorTask = nextTargetList[idx];
+            if (anchorTask && !anchorTask.parent_id) {
+              while (
+                insertIdx < nextTargetList.length &&
+                String(nextTargetList[insertIdx].parent_id) === String(anchorTask.id)
+              ) {
+                insertIdx++;
+              }
+            }
+          }
+        }
+      } else {
+        // Boş grup: aktif görevleri tamamlananların önüne koy
+        if (!draggedTask.is_completed) {
+          const firstDone = nextTargetList.findIndex(t => t.is_completed);
+          insertIdx = firstDone >= 0 ? firstDone : nextTargetList.length;
+        }
+      }
+
+      drag.movingTasks.forEach(t => { t.block_id = Number(targetBlock.id); });
+      nextTargetList.splice(insertIdx, 0, ...drag.movingTasks);
+
+      // Position alanlarını senkronize et
+      nextTargetList.forEach((t, i) => { t.position = i; });
+      targetBlock.tasks = nextTargetList;
+      if (isCrossFrame) {
+        sourceBlock.tasks.forEach((t, i) => { t.position = i; });
+      }
+
+      // 4) Ekranda anında güncelle (sıfır gecikme)
+      renderBlockTasksForFrame(target.frame, targetBlock);
+      if (isCrossFrame) {
+        renderBlockTasksForFrame(drag.sourceFrame, sourceBlock);
+      }
+
+      // 5) Veritabanına kalıcı olarak kaydet
+      try {
+        const payload = {
+          block_id: Number(targetBlock.id),
+          order: targetBlock.tasks.map(t => t.id),
+          moved_task_id: Number(draggedTask.id)
+        };
+        if (parentChanged) payload.parent_id = nextParentId;
+
+        await API.reorderTasks(payload);
+        if (isCrossFrame && sourceBlock.tasks.length > 0) {
+          await API.reorderTasks({
+            block_id: Number(sourceBlock.id),
+            order: sourceBlock.tasks.map(t => t.id)
+          });
+        }
+        setSaveHint(target.frame, isCrossFrame ? 'Listeye taşındı ✔' : 'Sıra kaydedildi ✔');
+      } catch (err) {
+        // Hata olursa eski diziyi geri yükle
+        sourceBlock.tasks = prevSourceTasks;
+        if (isCrossFrame) targetBlock.tasks = prevTargetTasks;
+        draggedTask.parent_id = origParentId;
+        renderBlockTasksForFrame(drag.sourceFrame, sourceBlock);
+        if (isCrossFrame) renderBlockTasksForFrame(target.frame, targetBlock);
+        UI.showToast(err.message, 'error');
+      }
+    }
+
+    window.addEventListener('pointerup', finishTaskDrag);
+    window.addEventListener('pointercancel', cleanupDrag);
+  }
+
+  // ==========================================
+  // Boyutlandırma (4 kenar + 4 köşe)
+  // ==========================================
+  function setupResize() {
+    let rz = null;
+
+    els.blocksList.addEventListener('pointerdown', (e) => {
+      const handle = e.target.closest('.block-rz');
+      if (!handle) return;
+      const frame = handle.closest('.block-frame');
+      if (!frame) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      try { handle.setPointerCapture(e.pointerId); } catch (_) { /* yoksay */ }
+
+      rz = {
+        frame,
+        blockId: frame.dataset.id,
+        edge: handle.dataset.edge,
+        sx: e.clientX,
+        sy: e.clientY,
+        sl: parseInt(frame.style.left, 10) || 0,
+        st: parseInt(frame.style.top, 10) || 0,
+        sw: frame.offsetWidth,
+        sh: frame.offsetHeight
+      };
+      frame.classList.add('resizing');
+    });
+
+    els.blocksList.addEventListener('pointermove', (e) => {
+      if (!rz) return;
+      const dx = e.clientX - rz.sx;
+      const dy = e.clientY - rz.sy;
+      const edge = rz.edge;
+
+      let left = rz.sl, top = rz.st, width = rz.sw, height = rz.sh;
+
+      // Kenar/köşeye göre genişlik-yükseklik ve konumu güncelle
+      if (edge.includes('e')) width = rz.sw + dx;
+      if (edge.includes('s')) height = rz.sh + dy;
+      if (edge.includes('w')) {
+        width = rz.sw - dx;
+        left = rz.sl + (rz.sw - width);
+        if (left < 0) { // tuvalin soluna taşma
+          width += left;
+          left = 0;
+        }
+      }
+      if (edge.includes('n')) {
+        height = rz.sh - dy;
+        top = rz.st + (rz.sh - height);
+        if (top < 0) { // tuvalin üstüne taşma
+          height += top;
+          top = 0;
+        }
+      }
+
+      width = Math.max(240, Math.min(1600, width));
+      height = Math.max(200, Math.min(3000, height));
+
+      rz.frame.style.left = `${left}px`;
+      rz.frame.style.top = `${top}px`;
+      rz.frame.style.width = `${width}px`;
+      rz.frame.style.height = `${height}px`;
+    });
+
+    async function endResize() {
+      if (!rz) return;
+      const { frame, blockId } = rz;
+      frame.classList.remove('resizing');
+      rz = null;
+
+      const left = parseInt(frame.style.left, 10) || 0;
+      const top = parseInt(frame.style.top, 10) || 0;
+      const w = parseInt(frame.style.width, 10) || null;
+      const h = parseInt(frame.style.height, 10) || null;
+
+      const block = state.blocks.find(b => b.id == blockId);
+      if (block) {
+        block.pos_x = left;
+        block.pos_y = top;
+        block.width = w;
+        block.height = h;
+      }
+
+      try {
+        // Sol/üst kenarlardan boyutlandırma konumu da değiştirir → pos_x/pos_y ile birlikte kaydet
+        await API.updateBlock(blockId, { pos_x: left, pos_y: top, width: w, height: h });
+        setSaveHint(frame, 'Boyut kaydedildi ✔');
+      } catch (err) {
+        UI.showToast(err.message, 'error');
+      }
+      updateCanvasHeight();
+    }
+
+    els.blocksList.addEventListener('pointerup', endResize);
+    els.blocksList.addEventListener('pointercancel', endResize);
+  }
+
+  // ==========================================
+  // Olay Dinleyicileri
+  // ==========================================
+  function setupEditorEvents() {
+    // Sayfa başlığını otomatik kaydet
+    els.pageTitleInput.addEventListener('input', () => {
+      const value = els.pageTitleInput.value.trim();
+      const id = state.activeId;
+      if (!id) return;
+      if (els.headerActivePage) {
+        els.headerActivePage.textContent = value || 'Yeni Sayfa';
+      }
+      debounce(`page_${id}`, async () => {
+        try {
+          await API.updatePage(id, { title: value || 'Yeni Sayfa' });
+          const page = state.pages.find(p => p.id == id);
+          if (page) page.title = value || 'Yeni Sayfa';
+          renderTabs();
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        }
+      });
+    });
+
+    // ⤢ Otomatik Diz: Gerçek çerçeve genişlikleriyle SOL→SAĞ satır paketleme.
+    // Sabit grid varsayımında kalmıyoruz → geniş çerçeveler üst üste binmez.
+    els.autoArrangeBtn.addEventListener('click', async () => {
+      if (!state.activeId || state.blocks.length === 0) return;
+
+      try {
+        const canvasW = els.blocksList.clientWidth || 1000;
+        const margin = GRID.margin;
+        const gap = GRID.gap;
+        const maxW = Math.max(240, canvasW - margin * 2); // tuvalden geniş tek çerçeveyi kıs
+
+        let x = margin;
+        let y = margin;
+        let rowMaxH = 0;
+
+        for (const block of state.blocks) {
+          const frame = els.blocksList.querySelector(`.block-frame[data-id="${block.id}"]`);
+          const w = Math.min(frame ? frame.offsetWidth : (Number(block.width) || GRID.frameW), maxW);
+          const h = frame ? frame.offsetHeight : (Number(block.height) || 320);
+
+          // Sağ kenara sığmıyorsa yeni satıra in (ilk çerçevede satır açma)
+          if (x > margin && x + w > canvasW - margin) {
+            x = margin;
+            y += rowMaxH + gap;
+            rowMaxH = 0;
+          }
+
+          block.pos_x = x;
+          block.pos_y = y;
+          rowMaxH = Math.max(rowMaxH, h);
+          x += w + gap;
+
+          await API.updateBlock(block.id, { pos_x: block.pos_x, pos_y: block.pos_y });
+        }
+
+        renderBlocks();
+        UI.showToast('Çerçeveler üst üste bindirmeden sıralandı. ⤢', 'success');
+      } catch (err) {
+        UI.showToast(err.message, 'error');
+      }
+    });
+
+    // Sayfa Sil (önce "Emin misin?" onay popup'ı + ardından Geri Al bildirimi)
+    els.pageDeleteBtn.addEventListener('click', async () => {
+      if (!state.activeId) return;
+
+      const pageTitle = (state.activePage && state.activePage.title) || els.pageTitleInput.value || 'Yeni Sayfa';
+      const frameCount = state.blocks.length;
+      const confirmed = await UI.confirmAction({
+        title: 'Sayfayı Sil',
+        message: frameCount > 0
+          ? `"${pageTitle}" sayfasını ve içindeki ${frameCount} çerçeveyi silmek istediğinizden emin misiniz?`
+          : `"${pageTitle}" sayfasını silmek istediğinizden emin misiniz?`,
+        confirmText: 'Evet, Sayfayı Sil'
+      });
+      if (!confirmed) return;
+
+      const pageData = {
+        title: pageTitle,
+        blocks: JSON.parse(JSON.stringify(state.blocks))
+      };
+
+      try {
+        await API.deletePage(state.activeId);
+        UI.showToast('Sayfa silindi.', 'info', {
+          action: {
+            label: '↩ Geri Al',
+            handler: async () => {
+              try {
+                const res = await API.restorePage(pageData);
+                await start();
+                await selectPage(res.page.id);
+                UI.showToast('Sayfa geri alındı. ✔', 'success');
+              } catch (err) {
+                UI.showToast(err.message, 'error');
+              }
+            }
+          }
+        });
+
+        state.activeId = null;
+        localStorage.removeItem(ACTIVE_PAGE_KEY);
+        await loadPages();
+        restoreActivePage();
+      } catch (err) {
+        UI.showToast(err.message, 'error');
+      }
+    });
+
+    // Çerçeve ekleme butonları
+    els.addNoteFrameBtn.addEventListener('click', () => addFrame('note'));
+    els.addListFrameBtn.addEventListener('click', () => addFrame('list'));
+
+    // Sayfa sekmeleri (delegation)
+    els.pageTabs.addEventListener('click', (e) => {
+      const tab = e.target.closest('button');
+      if (!tab) return;
+
+      if (tab.dataset.action === 'new-page') {
+        newPage();
+      } else if (tab.dataset.pageId) {
+        selectPage(tab.dataset.pageId);
+        if (state.sidebarOverlayOpen) closeSidebarOverlay();
+      }
+    });
+
+    // Palet dışına tıklanınca açık renk/biçim paletlerini kapat
+    // (paletin İÇİNE yapılan tıklamalar kapatmamalı — aksi halde palet açılır açılmaz kaybolur!)
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('.block-actions') || e.target.closest('.color-palette')) return;
+      if (e.target.closest('.mini-format-btn') || e.target.closest('.mini-format-palette')) return;
+      if (e.target.closest('.mini-tag-btn') || e.target.closest('.mini-tag-palette')) return;
+      if (e.target.closest('.block-format-btn') || e.target.closest('.block-format-palette')) return;
+      if (e.target.closest('.columns-palette')) return;
+      if (els.formatAllWrap && els.formatAllWrap.contains(e.target)) return;
+
+      els.blocksList.querySelectorAll('.color-palette:not(.hidden)').forEach(p => p.classList.add('hidden'));
+      els.blocksList.querySelectorAll('.mini-format-palette:not(.hidden)').forEach(p => p.classList.add('hidden'));
+      els.blocksList.querySelectorAll('.mini-tag-palette:not(.hidden)').forEach(p => p.classList.add('hidden'));
+      els.blocksList.querySelectorAll('.block-format-palette:not(.hidden)').forEach(p => p.classList.add('hidden'));
+      els.blocksList.querySelectorAll('.columns-palette:not(.hidden)').forEach(p => p.classList.add('hidden'));
+      if (els.formatAllPalette) els.formatAllPalette.classList.add('hidden');
+    });
+
+    // Blok içi yazma olayları (otomatik kayıt + çerçeve içi canlı arama)
+    els.blocksList.addEventListener('input', (e) => {
+      const frame = e.target.closest('.block-frame');
+      if (!frame) return;
+      const blockId = frame.dataset.id;
+
+      // Çerçeve içi arama kutusu
+      if (e.target.classList.contains('block-search-input')) {
+        const block = state.blocks.find(b => b.id == blockId);
+        const fs = getFrameSearch(blockId);
+        fs.query = e.target.value;
+        fs.matchIndex = -1;
+        if (block && block.type === 'list') {
+          renderBlockTasksForFrame(frame, block);
+        } else if (block && block.type === 'note') {
+          updateNoteFrameSearchUI(frame, block);
+        }
+        return;
+      }
+
+      if (e.target.classList.contains('block-title-input') || e.target.classList.contains('block-note-input')) {
+        const block = state.blocks.find(b => b.id == blockId);
+        if (block) {
+          if (e.target.classList.contains('block-title-input')) block.title = e.target.value;
+          else block.content = e.target.value;
+          if (block.type === 'note' && ((getFrameSearch(blockId).query || '').trim() || (state.pageSearch || '').trim())) {
+            updateNoteFrameSearchUI(frame, block);
+            updateGlobalSearchCounter();
+          }
+        }
+        setSaveHint(frame, 'Kaydediliyor...');
+        debounce(`block_${blockId}`, async () => {
+          try {
+            await API.updateBlock(blockId, {
+              title: frame.querySelector('.block-title-input').value,
+              content: e.target.classList.contains('block-note-input')
+                ? e.target.value
+                : (frame.querySelector('.block-note-input') || { value: '' }).value
+            });
+            setSaveHint(frame, 'Kaydedildi ✔');
+          } catch (err) {
+            setSaveHint(frame, '');
+            UI.showToast(err.message, 'error');
+          }
+        });
+      }
+
+      // Mini görev başlığı (debounce 500ms) + metni alta akıtacak şekilde yeniden ölç
+      if (e.target.classList.contains('mini-task-input')) {
+        autoGrowTaskInput(e.target);
+        const row = e.target.closest('.mini-task');
+        const taskId = row.dataset.id;
+        // Yazarken state'i ANINDA güncelle: kolon değişimi gibi yeniden çizimler
+        // girilen son metni görmeli (istek henüz debounce'da bekliyor olabilir!)
+        const editedBlock = state.blocks.find(b => b.id == frame.dataset.id);
+        const editedTask = editedBlock && (editedBlock.tasks || []).find(t => t.id == taskId);
+        if (editedTask) editedTask.title = e.target.value;
+        setSaveHint(frame, 'Kaydediliyor...');
+        debounce(`task_${taskId}`, async () => {
+          try {
+            await API.updateTask(taskId, { title: e.target.value });
+            setSaveHint(frame, 'Kaydedildi ✔');
+          } catch (err) {
+            setSaveHint(frame, '');
+            UI.showToast(err.message, 'error');
+          }
+        });
+      }
+    });
+
+    // Görev ekleme (Enter), Çerçeve içi arama & Etiket paleti klavye kısayolları
+    els.blocksList.addEventListener('keydown', (e) => {
+      // Çerçeve içi arama kutusu: Enter / Shift+Enter (notlarda eşleşmeler arası gez), Esc → kapat
+      if (e.target.classList.contains('block-search-input')) {
+        const frame = e.target.closest('.block-frame');
+        const block = frame && state.blocks.find(b => b.id == frame.dataset.id);
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (frame) closeFrameSearch(frame, block);
+          return;
+        }
+        if (e.key === 'Enter' && block && block.type === 'note') {
+          e.preventDefault();
+          e.stopPropagation();
+          jumpNoteSearchMatch(frame, block, e.shiftKey ? -1 : 1);
+          return;
+        }
+        return;
+      }
+
+      // Etiket paleti metin kutusu: Enter veya virgül → etiketi ekle, Esc → kapat
+      if (e.target.classList.contains('tag-palette-input')) {
+        if (e.key === 'Enter' || e.key === ',') {
+          e.preventDefault();
+          e.stopPropagation();
+          const row = e.target.closest('.mini-task');
+          const frame = e.target.closest('.block-frame');
+          const block = frame && state.blocks.find(b => b.id == frame.dataset.id);
+          const task = block && (block.tasks || []).find(t => t.id == row.dataset.id);
+          const raw = e.target.value.trim();
+          if (task && raw) {
+            const parts = raw.split(',').map(cleanTagName).filter(Boolean);
+            const currentNames = (task.tags || []).map(tg => tg.name);
+            const nextNames = [...currentNames, ...parts];
+            e.target.value = '';
+            updateTaskTags(row, frame, nextNames, true);
+          }
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          const palette = e.target.closest('.mini-tag-palette');
+          if (palette) palette.classList.add('hidden');
+          return;
+        }
+        return;
+      }
+
+      // Görev metin kutusunda Enter yeni satır açmasın (uzun yazı kendiliğinden alta akar)
+      if (e.target.classList.contains('mini-task-input') && e.key === 'Enter') {
+        e.preventDefault();
+        e.target.blur();
+        return;
+      }
+
+      // Tab → görevi üstündeki görevin altına al (↳ alt görev)
+      // Shift+Tab → alt görevi üst seviyeye yükselt
+      if (e.target.classList.contains('mini-task-input') && e.key === 'Tab') {
+        e.preventDefault();
+        indentTask(e.target.closest('.mini-task'), e.shiftKey);
+        return;
+      }
+
+      if (!e.target.classList.contains('add-task-input') || e.key !== 'Enter') return;
+      e.preventDefault();
+
+      const frame = e.target.closest('.block-frame');
+      const title = e.target.value.trim();
+      if (!title) return;
+
+      createTasksInFrame(frame, [title]);
+      e.target.value = '';
+    });
+
+    // Çoklu yapıştırma: Birden çok satır veya virgülle ayrılmış metin → her biri ayrı görev
+    els.blocksList.addEventListener('paste', (e) => {
+      if (!e.target.classList.contains('add-task-input')) return;
+
+      const text = (e.clipboardData || window.clipboardData).getData('text') || '';
+      const items = UI.splitTaskText(text);
+      if (items.length < 2) return; // tek öğe ise normal yapıştırma yolu
+
+      e.preventDefault();
+      e.target.value = '';
+      createTasksInFrame(e.target.closest('.block-frame'), items);
+    });
+
+    // Buton aksiyonları (delegation)
+    els.blocksList.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+
+      const frame = btn.closest('.block-frame');
+
+      // --- Çerçeve içi arama aç / kapat (🔍) ---
+      if (btn.dataset.action === 'frame-search' && frame) {
+        const block = state.blocks.find(b => b.id == frame.dataset.id);
+        const fs = getFrameSearch(frame.dataset.id);
+        if (fs.open) {
+          closeFrameSearch(frame, block);
+        } else {
+          fs.open = true;
+          btn.classList.add('active');
+          const bar = frame.querySelector('.block-search-bar');
+          if (bar) {
+            bar.classList.remove('hidden');
+            const inp = bar.querySelector('.block-search-input');
+            if (inp) {
+              inp.value = fs.query || '';
+              inp.focus();
+              inp.select();
+            }
+          }
+          if (block && block.type === 'note') updateNoteFrameSearchUI(frame, block);
+        }
+        return;
+      }
+
+      // --- Çerçeve içi aramayı temizle ve kapat (×) ---
+      if (btn.dataset.action === 'frame-search-close' && frame) {
+        const block = state.blocks.find(b => b.id == frame.dataset.id);
+        closeFrameSearch(frame, block);
+        return;
+      }
+
+      // --- Not çerçevesinde eşleşmeler arası gez (‹ / ›) ---
+      if ((btn.dataset.action === 'note-match-prev' || btn.dataset.action === 'note-match-next') && frame) {
+        const block = state.blocks.find(b => b.id == frame.dataset.id);
+        jumpNoteSearchMatch(frame, block, btn.dataset.action === 'note-match-prev' ? -1 : 1);
+        return;
+      }
+
+      // --- Detaylı görev ekleme (paylaşılan modal → bu çerçeveye) ---
+      if (btn.dataset.action === 'detail-add' && frame) {
+        openDetailAddModal(frame);
+        return;
+      }
+
+      // --- Yeni kategori oluştur (paylaşılan kategori modalı) ---
+      if (btn.dataset.action === 'new-category') {
+        const catModal = document.getElementById('category-modal');
+        const newCatInput = document.getElementById('new-cat-name');
+        if (catModal && newCatInput) {
+          catModal.classList.remove('hidden');
+          newCatInput.value = '';
+          newCatInput.focus();
+        }
+        return;
+      }
+
+      // --- Etiket çipine tıkla → üst etiket filtresinde seç/kaldır ---
+      if (btn.dataset.action === 'filter-tag') {
+        toggleTagFilter(btn.dataset.tagId);
+        return;
+      }
+
+      // --- Görev etiket paletini aç / kapat (🏷️) ---
+      if (btn.dataset.action === 'tags' && frame) {
+        const row = btn.closest('.mini-task');
+        const palette = row && row.querySelector('.mini-tag-palette');
+        if (!palette) return;
+        const wasHidden = palette.classList.contains('hidden');
+        closeAllPalettes(palette);
+        if (wasHidden) {
+          const block = state.blocks.find(b => b.id == frame.dataset.id);
+          const task = block && (block.tasks || []).find(t => t.id == row.dataset.id);
+          if (task) {
+            renderTagPalette(palette, task);
+            palette.classList.remove('hidden', 'open-up');
+            // Çerçeve altına yakınsa paleti yukarı doğru aç ki kesilmesin
+            const listBox = frame.querySelector('.block-tasks');
+            if (listBox) {
+              const boxRect = listBox.getBoundingClientRect();
+              const palRect = palette.getBoundingClientRect();
+              if (palRect.bottom > boxRect.bottom - 4 && (row.getBoundingClientRect().top - boxRect.top) > 130) {
+                palette.classList.add('open-up');
+              }
+            }
+            const inp = palette.querySelector('.tag-palette-input');
+            if (inp) inp.focus();
+          }
+        } else {
+          palette.classList.add('hidden');
+        }
+        return;
+      }
+
+      // --- Etiket paleti: yeni etiket ekle butonu ---
+      if (btn.dataset.action === 'submit-task-tag' && frame) {
+        const row = btn.closest('.mini-task');
+        const palette = btn.closest('.mini-tag-palette');
+        const inp = palette && palette.querySelector('.tag-palette-input');
+        const block = state.blocks.find(b => b.id == frame.dataset.id);
+        const task = block && (block.tasks || []).find(t => t.id == row.dataset.id);
+        const raw = inp ? inp.value.trim() : '';
+        if (task && raw) {
+          const parts = raw.split(',').map(cleanTagName).filter(Boolean);
+          const currentNames = (task.tags || []).map(tg => tg.name);
+          inp.value = '';
+          await updateTaskTags(row, frame, [...currentNames, ...parts], true);
+        }
+        return;
+      }
+
+      // --- Etiket paleti: mevcut etikete tek tıkla ekle ---
+      if (btn.dataset.action === 'add-existing-tag' && frame) {
+        const row = btn.closest('.mini-task');
+        const block = state.blocks.find(b => b.id == frame.dataset.id);
+        const task = block && (block.tasks || []).find(t => t.id == row.dataset.id);
+        const tagName = btn.dataset.tagName;
+        if (task && tagName) {
+          const currentNames = (task.tags || []).map(tg => tg.name);
+          await updateTaskTags(row, frame, [...currentNames, tagName], true);
+        }
+        return;
+      }
+
+      // --- Görevden etiket kaldır (çip üzerindeki × veya palet içindeki ×) ---
+      if (btn.dataset.action === 'remove-task-tag' && frame) {
+        const row = btn.closest('.mini-task');
+        const block = state.blocks.find(b => b.id == frame.dataset.id);
+        const task = block && (block.tasks || []).find(t => t.id == row.dataset.id);
+        const tagName = btn.dataset.tagName;
+        const keepOpen = !!btn.closest('.mini-tag-palette');
+        if (task && tagName) {
+          const nextNames = (task.tags || [])
+            .map(tg => tg.name)
+            .filter(n => n.toLowerCase() !== tagName.toLowerCase());
+          await updateTaskTags(row, frame, nextNames, keepOpen);
+        }
+        return;
+      }
+
+      // --- Alt görev ekle (↳) ---
+      if (btn.dataset.action === 'add-subtask' && frame) {
+        startSubTaskEdit(btn.closest('.mini-task'), frame);
+        return;
+      }
+
+      // --- Geçici alt görev düzenleme satırında vazgeç ---
+      if (btn.dataset.action === 'cancel-subtask') {
+        const pendingRow = btn.closest('.mini-task.pending');
+        if (pendingRow) pendingRow.remove();
+        return;
+      }
+
+      // --- Mini görev yazı biçimi paleti aç / kapat ---
+      if (btn.dataset.action === 'format' && frame) {
+        const row = btn.closest('.mini-task');
+        const palette = row && row.querySelector('.mini-format-palette');
+        if (!palette) return;
+        const wasHidden = palette.classList.contains('hidden');
+        closeAllPalettes(palette);
+        palette.classList.toggle('hidden', !wasHidden);
+        return;
+      }
+
+      // --- Not çerçevesi yazı biçimi paleti aç / kapat ---
+      if (btn.dataset.action === 'block-format' && frame) {
+        const palette = frame.querySelector('.block-format-palette');
+        if (!palette) return;
+        const wasHidden = palette.classList.contains('hidden');
+        closeAllPalettes(palette);
+        palette.classList.toggle('hidden', !wasHidden);
+        return;
+      }
+
+      // --- Kolon paleti aç / kapat ---
+      if (btn.dataset.action === 'columns' && frame) {
+        const palette = frame.querySelector('.columns-palette');
+        if (!palette) return;
+        const wasHidden = palette.classList.contains('hidden');
+        closeAllPalettes(palette);
+        palette.classList.toggle('hidden', !wasHidden);
+        return;
+      }
+
+      // --- Kolon sayısı seçildi ---
+      if (btn.dataset.action === 'set-columns' && frame) {
+        const n = Math.max(1, Math.min(3, Number(btn.dataset.cols) || 1));
+        const block = state.blocks.find(b => b.id == frame.dataset.id);
+        if (block) block.columns = n;
+
+        // Kolon seçince görevler bağımsız kolon yığınlarına yeniden dağıtılır
+        const tasksEl = frame.querySelector('.block-tasks');
+        if (tasksEl) {
+          tasksEl.classList.remove('cols-1', 'cols-2', 'cols-3');
+          tasksEl.classList.add(`cols-${n}`);
+          renderBlockTasks(tasksEl, (block && block.tasks) || [], n);
+        }
+        frame.querySelectorAll('.columns-palette .col-opt').forEach(b => b.classList.toggle('active', Number(b.dataset.cols) === n));
+        // Palet açık kalsın: 3→2→1 gibi art arda seçimler tek açılışta yapılabilsin.
+        // (Dışına tıklayınca zaten kapanır.)
+
+        try {
+          await API.updateBlock(frame.dataset.id, { columns: n });
+          setSaveHint(frame, `${n} kolon kaydedildi ✔`);
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        }
+        return;
+      }
+
+      // --- Biçim tuşu (boyut / kalın / italik) ---
+      if (btn.classList.contains('fmt-btn') && frame) {
+        const row = btn.closest('.mini-task');
+
+        // --- Not çerçevesi biçimi (çerçevenin kendisine uygulanır) ---
+        if (!row) {
+          if (!btn.closest('.block-format-palette')) return;
+          const block = state.blocks.find(b => b.id == frame.dataset.id);
+          if (!block) return;
+
+          const fmtB = btn.dataset.fmt;
+          if (fmtB === 'size') {
+            // Aynı boyuta tekrar tıklanırsa varsayılana döner
+            block.font_size = Number(btn.dataset.size) === Number(block.font_size) ? null : Number(btn.dataset.size);
+          } else if (fmtB === 'reset') {
+            block.font_size = null;
+            block.is_bold = 0;
+            block.is_italic = 0;
+          } else if (fmtB === 'bold') {
+            block.is_bold = block.is_bold ? 0 : 1;
+          } else if (fmtB === 'italic') {
+            block.is_italic = block.is_italic ? 0 : 1;
+          }
+
+          applyBlockFormat(frame, block);
+
+          try {
+            await API.updateBlock(frame.dataset.id, {
+              font_size: block.font_size,
+              is_bold: block.is_bold,
+              is_italic: block.is_italic
+            });
+            setSaveHint(frame, 'Biçim kaydedildi ✔');
+          } catch (err) {
+            UI.showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        // --- Mini görev biçimi ---
+        const task = state.blocks
+          .flatMap(b => b.tasks || [])
+          .find(t => t.id == row.dataset.id);
+        if (!task) return;
+
+        const fmt = btn.dataset.fmt;
+        if (fmt === 'size') {
+          // Aynı boyuta tekrar tıklanırsa varsayılana döner
+          task.font_size = Number(btn.dataset.size) === Number(task.font_size) ? null : Number(btn.dataset.size);
+        } else if (fmt === 'bold') {
+          task.is_bold = task.is_bold ? 0 : 1;
+        } else if (fmt === 'italic') {
+          task.is_italic = task.is_italic ? 0 : 1;
+        }
+
+        applyTaskFormat(row, task);
+
+        try {
+          await API.updateTask(row.dataset.id, {
+            font_size: task.font_size,
+            is_bold: task.is_bold,
+            is_italic: task.is_italic
+          });
+          setSaveHint(frame, 'Biçim kaydedildi ✔');
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        }
+        return;
+      }
+
+      // --- Renk paleti aç / kapat ---
+      if (btn.dataset.action === 'color' && frame) {
+        const palette = frame.querySelector('.color-palette');
+        const wasHidden = palette.classList.contains('hidden');
+        closeAllPalettes(palette);
+        palette.classList.toggle('hidden', !wasHidden);
+        return;
+      }
+
+      // --- Renk seçildi ---
+      if (btn.dataset.action === 'set-color' && frame) {
+        const blockId = frame.dataset.id;
+        const color = btn.dataset.color || null; // boş → varsayılan (tip rengi)
+
+        const block = state.blocks.find(b => b.id == blockId);
+        if (block) block.color = color;
+
+        if (color) {
+          frame.style.borderLeftColor = color;
+        } else {
+          frame.style.removeProperty('border-left-color');
+        }
+
+        frame.querySelectorAll('.color-palette .color-swatch').forEach(s => s.classList.toggle('selected', s.dataset.color && s.dataset.color === color));
+        frame.querySelector('.color-palette').classList.add('hidden');
+
+        try {
+          await API.updateBlock(blockId, { color });
+          setSaveHint(frame, color ? 'Renk kaydedildi ✔' : 'Renk sıfırlandı ✔');
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        }
+        return;
+      }
+
+      if (!btn.dataset.action || !frame) return;
+
+      // --- Çerçeve sil (önce "Emin misin?" onay popup'ı + ardından Geri Al bildirimi) ---
+      if (btn.classList.contains('block-btn-action') && btn.closest('.block-header')) {
+        const blockId = frame.dataset.id;
+        const blockData = state.blocks.find(b => b.id == blockId);
+        const isNote = blockData && blockData.type === 'note';
+        const frameLabel = (blockData && blockData.title && blockData.title.trim())
+          ? `"${blockData.title.trim()}"`
+          : (isNote ? 'Bu not' : 'Bu görev listesi');
+        const taskCount = blockData && Array.isArray(blockData.tasks) ? blockData.tasks.length : 0;
+
+        const confirmed = await UI.confirmAction({
+          title: isNote ? 'Not Çerçevesini Sil' : 'Görev Listesini Sil',
+          message: !isNote && taskCount > 0
+            ? `${frameLabel} çerçevesini ve içindeki ${taskCount} görevi silmek istediğinizden emin misiniz?`
+            : `${frameLabel} çerçevesini silmek istediğinizden emin misiniz?`,
+          confirmText: 'Evet, Sil'
+        });
+        if (!confirmed) return;
+
+        try {
+          await API.deleteBlock(blockId);
+          state.blocks = state.blocks.filter(b => b.id != blockId);
+          renderTagFilterBar();
+          renderBlocks();
+          UI.showToast('Çerçeve silindi.', 'info', {
+            action: {
+              label: '↩ Geri Al',
+              handler: async () => {
+                try {
+                  await API.restoreBlock({
+                    page_id: state.activeId,
+                    type: blockData.type,
+                    title: blockData.title,
+                    content: blockData.content,
+                    color: blockData.color,
+                    pos_x: blockData.pos_x,
+                    pos_y: blockData.pos_y,
+                    font_size: blockData.font_size,
+                    is_bold: blockData.is_bold ? 1 : 0,
+                    is_italic: blockData.is_italic ? 1 : 0,
+                    width: blockData.width,
+                    height: blockData.height,
+                    columns: blockData.columns,
+                    tasks: blockData.tasks || []
+                  });
+                  await start();
+                  UI.showToast('Çerçeve geri alındı. ✔', 'success');
+                } catch (err) {
+                  UI.showToast(err.message, 'error');
+                }
+              }
+            }
+          });
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        }
+        return;
+      }
+
+      // --- Mini görev: tik / sil ---
+      if (btn.dataset.action === 'toggle') {
+        const row = btn.closest('.mini-task');
+        try {
+          const res = await API.toggleTask(row.dataset.id);
+          if (res.task.is_completed) {
+            UI.showToast(`✔ Tamamlandı: ${UI.formatDate(res.task.completed_at)}`, 'success');
+          } else {
+            UI.showToast('Görev tekrar aktife alındı.', 'info');
+          }
+          await selectPage(state.activeId); // tamamlananlar alta insin
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        }
+        return;
+      }
+
+      if (btn.classList.contains('mini-delete-btn')) {
+        const row = btn.closest('.mini-task');
+        const blockId = frame.dataset.id;
+        const block = state.blocks.find(b => b.id == blockId);
+        const task = block && (block.tasks || []).find(t => t.id == row.dataset.id);
+        // Silinen üst görev beraberinde alt görevlerini de taşıyorsa undo bunları geri kılmalı
+        const children = task && !task.parent_id
+          ? (block.tasks || []).filter(t => t.parent_id == task.id)
+          : [];
+
+        const rawTitle = (task && task.title ? task.title.trim() : '');
+        const shortTitle = rawTitle.length > 60 ? `${rawTitle.slice(0, 60)}…` : rawTitle;
+        const confirmed = await UI.confirmAction({
+          title: 'Görevi Sil',
+          message: shortTitle
+            ? `"${shortTitle}" görevini${children.length ? ` ve ${children.length} alt görevini` : ''} silmek istediğinizden emin misiniz?`
+            : `Bu görevi${children.length ? ` ve ${children.length} alt görevini` : ''} silmek istediğinizden emin misiniz?`,
+          confirmText: 'Evet, Sil'
+        });
+        if (!confirmed) return;
+
+        try {
+          await API.deleteTask(row.dataset.id);
+          UI.showToast(`Görev silindi.${children.length ? ` (${children.length} alt görevle)` : ''}`, 'info', {
+            action: task ? {
+              label: '↩ Geri Al',
+              handler: async () => {
+                try {
+                  // Önce üst görevi oluştur, dönen yeni id'yi alt görevlere bağla
+                  const res = await API.createTask({
+                    title: task.title,
+                    description: task.description,
+                    category: task.category,
+                    priority: task.priority,
+                    due_date: task.due_date,
+                    is_starred: task.is_starred ? 1 : 0,
+                    block_id: blockId,
+                    is_completed: task.is_completed ? 1 : 0,
+                    completed_at: task.completed_at,
+                    created_at: task.created_at,
+                    font_size: task.font_size,
+                    is_bold: task.is_bold ? 1 : 0,
+                    is_italic: task.is_italic ? 1 : 0,
+                    parent_id: task.parent_id || undefined,
+                    tags: (task.tags || []).map(tg => tg.name)
+                  });
+                  const newParentId = res.task ? res.task.id : undefined;
+                  for (const ch of children) {
+                    try {
+                      await API.createTask({
+                        title: ch.title,
+                        description: ch.description,
+                        category: ch.category,
+                        priority: ch.priority,
+                        due_date: ch.due_date,
+                        is_starred: ch.is_starred ? 1 : 0,
+                        block_id: blockId,
+                        is_completed: ch.is_completed ? 1 : 0,
+                        completed_at: ch.completed_at,
+                        created_at: ch.created_at,
+                        font_size: ch.font_size,
+                        is_bold: ch.is_bold ? 1 : 0,
+                        is_italic: ch.is_italic ? 1 : 0,
+                        parent_id: ch.parent_id || newParentId,
+                        tags: (ch.tags || []).map(tg => tg.name)
+                      });
+                    } catch (innerErr) {
+                      console.error('Alt görev geri alınamadı:', innerErr);
+                    }
+                  }
+                  await loadUserTags();
+                  await selectPage(state.activeId);
+                  UI.showToast('Görev geri alındı. ✔', 'success');
+                } catch (err) {
+                  UI.showToast(err.message, 'error');
+                }
+              }
+            } : null
+          });
+          await selectPage(state.activeId);
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        }
+      }
+    });
+  }
+
+  // Çerçeve içi arama çubuğunu temizleyip kapatır
+  function closeFrameSearch(frame, block) {
+    if (!frame) return;
+    const blockId = frame.dataset.id;
+    const fs = getFrameSearch(blockId);
+    fs.open = false;
+    fs.query = '';
+    fs.matchIndex = -1;
+
+    const btn = frame.querySelector('.btn-frame-search');
+    if (btn) btn.classList.remove('active');
+    const bar = frame.querySelector('.block-search-bar');
+    if (bar) {
+      bar.classList.add('hidden');
+      const inp = bar.querySelector('.block-search-input');
+      if (inp) inp.value = '';
+    }
+
+    if (block && block.type === 'list') {
+      renderBlockTasksForFrame(frame, block);
+    } else if (block && block.type === 'note') {
+      updateNoteFrameSearchUI(frame, block);
+    }
+  }
+
+  // Çerçevenin görev listesini state'ten yeniden çizer (kolon bilgisi korunur)
+  function renderBlockTasksForFrame(frame, block) {
+    if (!frame || !block) return;
+    const tasksEl = frame.querySelector('.block-tasks');
+    if (!tasksEl) return; // not çerçevesi
+
+    const cols = Math.max(1, Math.min(3, Number(block.columns) || 1));
+    tasksEl.classList.remove('cols-1', 'cols-2', 'cols-3');
+    tasksEl.classList.add(`cols-${cols}`);
+    renderBlockTasks(tasksEl, block.tasks || [], cols, block.id, frame);
+    updateCanvasHeight();
+  }
+
+  // Tab → üstündeki görevin altına al; Shift+Tab → üst seviyeye yükselt
+  async function indentTask(row, outdent) {
+    if (!row || !state.activeId) return;
+    const frame = row.closest('.block-frame');
+    const block = state.blocks.find(b => b.id == frame.dataset.id);
+    const task = block && (block.tasks || []).find(t => t.id == row.dataset.id);
+    if (!task) return;
+
+    // Yazılan ama henüz debounce'da bekleyen metin: state v9b düzeltmesiyle güncel.
+    const typedEl = row.querySelector('.mini-task-input');
+    if (typedEl && task.title !== typedEl.value) task.title = typedEl.value;
+
+    if (outdent) {
+      if (!task.parent_id) { // zaten üst seviye
+        return;
+      }
+      task.parent_id = null;
+    } else {
+      if (task.parent_id) return; // alt görevin alt görevi yapılamaz (tek seviye)
+
+      // Ekranda kendinden önceki EN YAKIN üst seviye görev
+      const tasks = block.tasks || [];
+      const idx = tasks.findIndex(t => t.id == task.id);
+      for (let i = idx - 1; i >= 0; i--) {
+        if (!tasks[i].parent_id) {
+          task.parent_id = tasks[i].id;
+          break;
+        }
+      }
+      if (!task.parent_id) return; // üstünde görev yok → girinti yapılamaz
+    }
+
+    const wasSub = !!task.parent_id;
+    try {
+      await API.updateTask(task.id, { parent_id: task.parent_id === undefined ? null : task.parent_id || null });
+      renderBlockTasksForFrame(frame, block);
+      setSaveHint(frame, wasSub ? 'Alt görev yapıldı ↳' : 'Üst seviyeye alındı ✔');
+
+      // Odak ve imleç yeni satıra taşınır (Tab'a basıp basmaya devam edilebilsin)
+      const newRow = frame.querySelector(`.mini-task[data-id="${task.id}"]`);
+      const newInput = newRow && newRow.querySelector('.mini-task-input');
+      if (newInput) {
+        newInput.focus();
+        newInput.setSelectionRange(newInput.value.length, newInput.value.length);
+      }
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+    }
+  }
+
+  // ↳ Alt görev ekle: hedefin altına geçici satır açar, Enter ile kaydeder
+  function startSubTaskEdit(targetRow, frame) {
+    if (!targetRow || !frame || !state.activeId) return;
+    if (frame.querySelector('.mini-task.pending')) return; // zaten açık
+
+    const block = state.blocks.find(b => b.id == frame.dataset.id);
+    if (!block) return;
+
+    const targetTask = (block.tasks || []).find(t => t.id == targetRow.dataset.id);
+    // Hedef kendisi bir alt görevse yeni alt görev onun ÜSTÜNE bağlanır (tek seviye)
+    const parentRef = targetTask && targetTask.parent_id ? targetTask.parent_id : String(targetRow.dataset.id);
+
+    // Hedef alt görev ise gerçek üst görevin satırı: DOM'da bul (çok kolonda başka yerde olabilir)
+    const parentRow = frame.querySelector(`.mini-task[data-id="${parentRef}"]`);
+    if (!parentRow) return;
+
+    // Pending satırı üst görevin GRUBUNUN sonuna koyar (üst + alt görev zincirinin ardına)
+    let anchor = parentRow;
+    let sib = anchor.nextElementSibling;
+    while (sib && sib.classList.contains('mini-task') && sib.classList.contains('subtask')) {
+      anchor = sib;
+      sib = sib.nextElementSibling;
+    }
+
+    // Kolon seçicileriyle aynı kategori/öncelik
+    const catSel = frame.querySelector('.add-cat-select');
+    const prioSel = frame.querySelector('.add-prio-select');
+    const category = (catSel && catSel.value) || 'Genel';
+    const priority = (prioSel && prioSel.value) || 'medium';
+
+    const pending = document.createElement('div');
+    pending.className = 'mini-task subtask pending';
+    pending.innerHTML = `
+      <span class="pending-arrow">↳</span>
+      <textarea class="mini-task-input pending-input" rows="1" maxlength="2000" placeholder="Alt görev yaz, Enter'a basın (Esc: vazgeç)"></textarea>
+      <button type="button" class="mini-delete-btn" data-action="cancel-subtask" title="Vazgeç">×</button>
+    `;
+    anchor.insertAdjacentElement('afterend', pending);
+
+    const inputEl = pending.querySelector('textarea');
+    autoGrowTaskInput(inputEl);
+    inputEl.focus();
+
+    let closed = false;
+    const finish = async (commit) => {
+      if (closed) return;
+      closed = true;
+      const title = inputEl.value.trim();
+      pending.remove();
+
+      if (!commit || !title) {
+        setSaveHint(frame, '');
+        return;
+      }
+
+      try {
+        const parsed = extractInlineTags(title);
+        const res = await API.createTask({
+          title: parsed.title,
+          block_id: frame.dataset.id,
+          parent_id: parentRef,
+          category,
+          priority,
+          tags: parsed.tags
+        });
+        if (res.task) block.tasks.push(res.task);
+        if (parsed.tags.length) await loadUserTags();
+        renderTagFilterBar();
+        renderBlockTasksForFrame(frame, block);
+        setSaveHint(frame, 'Alt görev eklendi ↳');
+      } catch (err) {
+        UI.showToast(err.message, 'error');
+      }
+    };
+
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(true);
+      } else if (e.key === 'Escape') {
+        e.stopPropagation();
+        finish(false);
+      }
+    });
+    inputEl.addEventListener('input', () => autoGrowTaskInput(inputEl));
+
+    // Düzenleme bitince boşsa vazgeç; yazılıysa kaydet
+    inputEl.addEventListener('blur', () => {
+      setTimeout(() => { if (!closed) finish(true); }, 60);
+    });
+  }
+
+  // Çerçeveye bir veya birden çok görevi (ayrı satırlar / virgüller) ekler
+  // Kategori ve öncelik, çerçevenin hızlı ekleme çubuğundaki seçimlerden alınır
+  async function createTasksInFrame(frame, titles) {
+    if (!frame || !titles.length) return;
+    const catSel = frame.querySelector('.add-cat-select');
+    const prioSel = frame.querySelector('.add-prio-select');
+    const category = (catSel && catSel.value) || 'Genel';
+    const priority = (prioSel && prioSel.value) || 'medium';
+
+    try {
+      let hadTags = false;
+      await Promise.all(titles.map(rawTitle => {
+        const parsed = extractInlineTags(rawTitle);
+        if (parsed.tags.length) hadTags = true;
+        return API.createTask({
+          title: parsed.title,
+          block_id: frame.dataset.id,
+          category,
+          priority,
+          tags: parsed.tags
+        });
+      }));
+
+      if (hadTags) await loadUserTags();
+      if (titles.length > 1) {
+        UI.showToast(`${titles.length} görev listeye eklendi! ✨`, 'success');
+      } else {
+        UI.showToast('Görev listeye eklendi! ✨', 'success');
+      }
+      await selectPage(state.activeId); // sıralı liste için yeniden yükle
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+      await selectPage(state.activeId);
+    }
+  }
+
+  // Paylaşılan detaylı görev modalını BU çerçeveye hedefleyerek açar.
+  // Gönderi app.js'deki form submit'i yapar; hedef çerçeve form.dataset.blockId'den okunur.
+  function openDetailAddModal(frame) {
+    const modal = document.getElementById('task-modal');
+    const form = document.getElementById('task-modal-form');
+    if (!modal || !form) return;
+
+    form.reset();
+    form.dataset.blockId = frame ? frame.dataset.id : '';
+
+    const modalTitleEl = document.getElementById('modal-title');
+    const idInput = document.getElementById('modal-task-id');
+    const titleInput = document.getElementById('modal-task-title');
+    const catSel = document.getElementById('modal-task-category');
+    const prioSel = document.getElementById('modal-task-priority');
+    const frameCat = frame && frame.querySelector('.add-cat-select');
+    const framePrio = frame && frame.querySelector('.add-prio-select');
+
+    if (modalTitleEl) modalTitleEl.textContent = 'Detaylı Görev Ekle';
+    if (idInput) idInput.value = '';
+    if (catSel && frameCat) catSel.value = frameCat.value || 'Genel';
+    if (prioSel && framePrio) prioSel.value = framePrio.value || 'medium';
+
+    window.dispatchEvent(new CustomEvent('taskmodal:opened'));
+    modal.classList.remove('hidden');
+    if (titleInput) titleInput.focus();
+  }
+
+  async function addFrame(type) {
+    if (!state.activeId) {
+      UI.showToast('Önce bir sayfa seçin veya oluşturun.', 'error');
+      return;
+    }
+    try {
+      computeGrid();
+      const res = await API.createBlock(state.activeId, type);
+      const pos = defaultPos(state.blocks.length);
+      state.blocks.push({ ...res.block, pos_x: pos.x, pos_y: pos.y, tasks: [] });
+
+      // Yeni tuval yüksekliğini hesaplayıp render et
+      const previousMin = els.blocksList.style.minHeight;
+      els.blocksList.style.minHeight = `${pos.y + 340}px`;
+      els.blocksList.appendChild(createBlockFrame(state.blocks[state.blocks.length - 1], state.blocks.length - 1));
+      els.blocksList.style.minHeight = previousMin;
+      updateCanvasHeight();
+
+      const frame = els.blocksList.querySelector(`.block-frame[data-id="${res.block.id}"]`);
+      if (frame) {
+        frame.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const focusEl = type === 'list'
+          ? frame.querySelector('.add-task-input')
+          : frame.querySelector('.block-note-input');
+        if (focusEl) focusEl.focus();
+      }
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+
+  return {};
+})();

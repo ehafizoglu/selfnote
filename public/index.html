@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SelfNote — Kişisel Görev Yönetimi, Not ve Proje Takip Uygulaması</title>
+  <meta name="description" content="SelfNote, ekipler ve bireyler için geliştirilmiş web tabanlı görev yönetimi, proje notları, akıllı etiket filtreleme ve tamamlanma zamanı takip uygulamasıdır.">
+  <meta name="keywords" content="görev yönetimi, not uygulaması, proje takibi, yapılacaklar listesi, task manager, productivity, workspace, personal notes">
+  <meta name="application-name" content="SelfNote">
+  <meta name="author" content="Engin Hafizoglu">
+  <meta name="robots" content="index, follow">
+  <meta name="rating" content="general">
+  <meta name="classification" content="Business, Productivity, Software">
+  <meta name="theme-color" content="#0f172a">
+
+  <!-- Open Graph & Social SEO -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="SelfNote">
+  <meta property="og:title" content="SelfNote — Görev Yönetimi ve Kişisel Çalışma Alanı">
+  <meta property="og:description" content="Serbest tuval, akıllı etiket filtreleme, sürükle-bırak sıralama ve bitiş saati takibi sunan modern üretkenlik web uygulaması.">
+  <meta property="og:locale" content="tr_TR">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="SelfNote — Görev Yönetimi ve Not Uygulaması">
+  <meta name="twitter:description" content="Modern web tabanlı görev, proje ve kişisel not takip sistemi.">
+
+  <!-- Structured Data (Schema.org: Business / Productivity WebApplication) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "SelfNote",
+    "applicationCategory": "BusinessApplication",
+    "applicationSubCategory": "Productivity",
+    "operatingSystem": "Web",
+    "inLanguage": "tr",
+    "description": "Web tabanlı kişisel görev yönetimi, serbest çalışma tuvali, çoklu etiket filtreleme ve not takip uygulaması.",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "TRY"
+    }
+  }
+  </script>
+  
+  <!-- Favicon & PWA -->
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%236366f1'><path d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/></svg>">
+  
+  <!-- Google Fonts (non-blocking: kurumsal proxy engellerse sistem fontlarıyla anında açılır) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+
+  <link rel="stylesheet" href="/css/styles.css?v=22">
+</head>
+<body>
+  <noscript>
+    <div style="padding:24px;max-width:640px;margin:40px auto;font-family:system-ui,sans-serif;line-height:1.6;">
+      <h1>SelfNote — Görev Yönetimi ve Not Uygulaması</h1>
+      <p>SelfNote, projelerinizi, görev listelerinizi ve çalışma notlarınızı düzenli takip etmeniz için geliştirilmiş modern bir üretkenlik uygulamasıdır. Uygulamayı kullanmak için tarayıcınızda JavaScript etkin olmalıdır.</p>
+    </div>
+  </noscript>
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- AUTH SCREEN (Giriş & Kayıt Ekranı) -->
+  <div id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24" width="32" height="32" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+          </svg>
+        </div>
+        <h1>SelfNote</h1>
+        <p class="subtitle">Kişisel Görev & Not Defteriniz</p>
+      </div>
+
+      <div class="auth-tabs">
+        <button id="tab-login-btn" class="auth-tab active" type="button">Giriş Yap</button>
+        <button id="tab-register-btn" class="auth-tab" type="button">Yeni Kayıt</button>
+      </div>
+
+      <!-- Login Form -->
+      <form id="login-form" class="auth-form">
+        <div class="form-group">
+          <label for="login-username">Kullanıcı Adı</label>
+          <div class="input-wrapper">
+            <svg class="input-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+            <input type="text" id="login-username" placeholder="kullanici_adiniz" required autocomplete="username">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="login-password">Şifre</label>
+          <div class="input-wrapper">
+            <svg class="input-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+            <input type="password" id="login-password" placeholder="••••••••" required autocomplete="current-password">
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">
+          <span>Giriş Yap</span>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+        </button>
+      </form>
+
+      <!-- Register Form -->
+      <form id="register-form" class="auth-form hidden">
+        <div class="form-group">
+          <label for="reg-displayName">Adınız / Rumuz (İsteğe Bağlı)</label>
+          <div class="input-wrapper">
+            <svg class="input-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg>
+            <input type="text" id="reg-displayName" placeholder="Örn: Eren">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="reg-username">Kullanıcı Adı</label>
+          <div class="input-wrapper">
+            <svg class="input-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+            <input type="text" id="reg-username" placeholder="En az 3 karakter" required autocomplete="username">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="reg-password">Şifre</label>
+          <div class="input-wrapper">
+            <svg class="input-icon" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+            <input type="password" id="reg-password" placeholder="En az 6 karakter" required autocomplete="new-password">
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" id="register-submit-btn">
+          <span>Hesap Oluştur</span>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+        </button>
+      </form>
+
+      <div class="auth-footer">
+        <p>🔒 Bilgileriniz güvenle şifrelenir ve size özel saklanır.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP SCREEN (Sayfalar) -->
+  <div id="app-screen" class="app-screen pages-mode hidden">
+    <!-- Navbar -->
+    <header class="app-header">
+      <div class="header-container">
+        <div class="header-left">
+          <button type="button" id="sidebar-toggle-btn" class="sidebar-toggle-btn" title="Sol menüyü aç / kapat" aria-label="Menü">
+            <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+
+          <div class="brand">
+            <div class="brand-icon small">
+              <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.5" fill="none">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+              </svg>
+            </div>
+            <span class="brand-name">SelfNote</span>
+          </div>
+
+          <span id="header-active-page" class="header-active-page hidden" title="Aktif Sayfa"></span>
+        </div>
+
+        <!-- Genel Sayfa Arama Kutusu -->
+        <div id="page-search-wrap" class="header-search-wrap">
+          <svg class="header-search-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.2" fill="none">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="text" id="page-search-input" class="header-search-input" placeholder="Sayfada ara (not, görev, etiket)...  Ctrl+K" autocomplete="off">
+          <span id="page-search-count" class="header-search-count hidden"></span>
+          <button type="button" id="page-search-clear" class="header-search-clear hidden" title="Aramayı temizle (Esc)">×</button>
+        </div>
+
+        <!-- User controls & Actions -->
+        <div class="header-actions">
+          <button id="theme-toggle-btn" class="btn-icon" title="Temayı Değiştir" aria-label="Tema">
+            <svg class="sun-icon" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+            <svg class="moon-icon" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+          </button>
+
+          <button id="export-btn" class="btn-icon" title="Yedek İndir (JSON)" aria-label="Yedek İndir">
+            <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          </button>
+
+          <button id="import-btn" class="btn-icon" title="Yedek İçe Aktar (JSON Yükle)" aria-label="Yedek İçe Aktar">
+            <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          </button>
+
+          <div class="user-profile">
+            <div class="avatar" id="user-avatar">U</div>
+            <span class="user-name" id="user-display-name">Kullanıcı</span>
+          </div>
+
+          <button id="logout-btn" class="btn btn-outline btn-sm" title="Çıkış Yap">
+            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+            <span>Çıkış</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Container (Sayfalar + Sol Menü) -->
+    <main class="app-main">
+      <!-- PAGES VIEW (Sol Menü + Çalışma Alanı) -->
+      <section id="pages-view" class="pages-view sidebar-layout">
+        <!-- Otomatik modda sol kenar açma şeridi -->
+        <button type="button" id="sidebar-edge-trigger" class="sidebar-edge-trigger" title="Menüyü açmak için üzerine gelin veya tıklayın" aria-label="Sol menüyü aç">
+          <span class="edge-grip">›</span>
+        </button>
+
+        <!-- Overlay arkaplan perdesi -->
+        <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+        <!-- SOL MENÜ (Sayfalar, Sayfa Araçları ve Menü Davranışı) -->
+        <aside id="pages-sidebar" class="pages-sidebar" aria-label="Sayfa Menüsü">
+          <div class="sidebar-top">
+            <span class="sidebar-heading">📑 Sayfa Menüsü</span>
+            <button type="button" id="sidebar-close-btn" class="btn-icon sidebar-close-btn" title="Menüyü Kapat" aria-label="Menüyü Kapat">✕</button>
+          </div>
+
+          <div class="sidebar-scroll">
+            <!-- Sayfa Listesi -->
+            <div class="sidebar-section">
+              <div class="sidebar-section-label">Sayfalar</div>
+              <div id="page-tabs" class="page-tabs sidebar-page-list"></div>
+            </div>
+
+            <!-- Aktif Sayfa Başlığı ve Araçları -->
+            <div id="sidebar-page-controls" class="sidebar-section sidebar-page-controls hidden">
+              <div class="sidebar-section-label">Aktif Sayfa</div>
+              <input type="text" id="page-title-input" class="page-title-input sidebar-title-input" placeholder="Sayfa başlığı..." maxlength="120">
+
+              <div class="sidebar-tools">
+                <div id="format-all-wrap" class="format-all-wrap sidebar-format-wrap">
+                  <button id="format-all-btn" class="sidebar-tool-btn" type="button" title="Bu sayfadaki TÜM görevler ve not çerçeveleri için yazı biçimi (boyut / kalın / italik)">
+                    <span class="tool-ico">🅰</span>
+                    <span>Tüm Çerçevelerin Biçimi</span>
+                  </button>
+                  <div id="format-all-palette" class="pages-format-palette sidebar-format-palette hidden"></div>
+                </div>
+
+                <button id="auto-arrange-btn" class="sidebar-tool-btn" type="button" title="Çerçeveleri üst üste bindirmeden otomatik sırala">
+                  <span class="tool-ico">⤢</span>
+                  <span>Otomatik Diz</span>
+                </button>
+
+                <button id="page-delete-btn" class="sidebar-tool-btn danger page-delete-btn" type="button" title="Sayfayı Sil">
+                  <span class="tool-ico">🗑</span>
+                  <span>Sayfayı Sil</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Menü Davranışı (Radio Buttons) -->
+          <div class="sidebar-section sidebar-mode-section">
+            <div class="sidebar-section-label">Menü Görünümü</div>
+            <div id="sidebar-mode-radios" class="sidebar-mode-radios" role="radiogroup" aria-label="Sol menü davranışı">
+              <label class="sidebar-radio-option">
+                <input type="radio" name="sidebarMode" value="pinned">
+                <span class="radio-dot"></span>
+                <span class="radio-text">
+                  <strong>Her Zaman Açık</strong>
+                  <small>Solda sabit kalır</small>
+                </span>
+              </label>
+              <label class="sidebar-radio-option">
+                <input type="radio" name="sidebarMode" value="auto">
+                <span class="radio-dot"></span>
+                <span class="radio-text">
+                  <strong>İstediğimde Aç</strong>
+                  <small>Sol kenara gelince açılır</small>
+                </span>
+              </label>
+              <label class="sidebar-radio-option">
+                <input type="radio" name="sidebarMode" value="closed">
+                <span class="radio-dot"></span>
+                <span class="radio-text">
+                  <strong>Kapalı Kalsın</strong>
+                  <small>Sadece ☰ butonuyla açılır</small>
+                </span>
+              </label>
+            </div>
+          </div>
+        </aside>
+
+        <!-- SAĞ ÇALIŞMA ALANI (Tam Ekran Etiket Barı + Tuval) -->
+        <div class="pages-workspace">
+          <div id="pages-empty-state" class="empty-state hidden">
+            <div class="empty-icon">📄</div>
+            <h3>Henüz sayfa bulunmuyor</h3>
+            <p>Sol menüdeki "＋ Yeni Sayfa" butonuyla ilk sayfanızı oluşturun. Sayfa içine not ve görev listesi çerçeveleri ekleyebilirsiniz.</p>
+          </div>
+
+          <div id="page-editor" class="page-editor hidden">
+            <!-- TAG FILTER BAR (Etiket Filtre Çubuğu) -->
+            <div id="tag-filter-bar" class="tag-filter-bar">
+              <div class="tag-bar-left">
+                <span class="tag-bar-label">🏷️ Etiketler:</span>
+                <div id="tag-bar-list" class="tag-bar-list"></div>
+              </div>
+              <div class="tag-bar-controls">
+                <div id="tag-mode-toggle" class="tag-mode-toggle" role="group" aria-label="Çoklu etiket filtresi ilişkisi">
+                  <button type="button" class="tag-mode-btn active" data-mode="AND" title="Kesişim (AND): Seçili TÜM etiketlere sahip görevleri gösterir">VE (Kesişim)</button>
+                  <button type="button" class="tag-mode-btn" data-mode="OR" title="Birleşim (OR): Seçili etiketlerden HERHANGİ BİRİNE sahip görevleri gösterir">VEYA (Birleşim)</button>
+                </div>
+                <span id="tag-filter-summary" class="tag-filter-summary hidden"></span>
+                <button type="button" id="tag-split-btn" class="tag-split-btn" title="Seçili etiketlere uyan görevleri mevcut listelerinden koparıp yeni bir Görev Listesi çerçevesi oluşturur">✂️ Ayrı Görev Listesi Oluştur</button>
+                <button type="button" id="tag-filter-clear" class="tag-filter-clear hidden" title="Seçili etiketleri temizle">✕ Temizle</button>
+              </div>
+            </div>
+
+            <div id="blocks-list" class="blocks-list"></div>
+
+            <div class="add-frame-bar">
+              <button id="add-note-frame-btn" class="btn btn-secondary" type="button">📝 Not Çerçevesi Ekle</button>
+              <button id="add-list-frame-btn" class="btn btn-secondary" type="button">☑️ Görev Listesi Çerçevesi Ekle</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- DETAILED TASK MODAL (Add / Edit) -->
+  <div id="task-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title">Detaylı Görev Ekle</h3>
+        <button id="close-modal-btn" class="btn-close" aria-label="Kapat">&times;</button>
+      </div>
+
+      <form id="task-modal-form" class="modal-form">
+        <input type="hidden" id="modal-task-id" value="">
+
+        <div class="form-group">
+          <label for="modal-task-title">Başlık / Görev Adı <span class="required">*</span></label>
+          <input type="text" id="modal-task-title" placeholder="Örn: Raporu tamamla" required>
+        </div>
+
+        <div class="form-group">
+          <label for="modal-task-desc">Not / Açıklama Detayları</label>
+          <textarea id="modal-task-desc" rows="4" placeholder="Görev ile ilgili eklemek istediğiniz detaylar, linkler veya notlar..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="modal-task-tag-input">Etiketler <span class="hint-inline">(Enter veya virgül ile birden fazla ekleyebilirsiniz)</span></label>
+          <div id="modal-tag-box" class="modal-tag-box">
+            <div id="modal-tag-chips" class="modal-tag-chips"></div>
+            <input type="text" id="modal-task-tag-input" class="modal-tag-input" placeholder="Etiket yazın (örn: acil, iş)..." autocomplete="off">
+          </div>
+          <div id="modal-tag-suggestions" class="modal-tag-suggestions"></div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="modal-task-category">Kategori</label>
+            <div class="category-select-wrapper">
+              <select id="modal-task-category" class="form-control">
+                <option value="Genel">Genel</option>
+              </select>
+              <button type="button" id="btn-new-category" class="btn btn-outline btn-sm" title="Yeni Kategori Ekle">+</button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="modal-task-priority">Öncelik Seviyesi</label>
+            <select id="modal-task-priority" class="form-control">
+              <option value="low">🌱 Düşük</option>
+              <option value="medium" selected>⚡ Orta</option>
+              <option value="high">🔥 Yüksek</option>
+              <option value="urgent">🚨 Acil</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="modal-task-due">Bitiş / Hatırlatıcı Tarihi</label>
+            <input type="datetime-local" id="modal-task-due" class="form-control">
+          </div>
+
+          <div class="form-group checkbox-group">
+            <label class="custom-toggle-label">
+              <input type="checkbox" id="modal-task-starred">
+              <span class="toggle-slider"></span>
+              <span class="label-text">⭐ Önemli / Yıldızlı Görev</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancel-modal-btn">Vazgeç</button>
+          <button type="submit" class="btn btn-primary" id="save-task-btn">Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- NEW CATEGORY MODAL -->
+  <div id="category-modal" class="modal-overlay hidden">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>Yeni Kategori Oluştur</h3>
+        <button id="close-cat-modal-btn" class="btn-close">&times;</button>
+      </div>
+      <form id="category-form" class="modal-form">
+        <div class="form-group">
+          <label for="new-cat-name">Kategori Adı</label>
+          <input type="text" id="new-cat-name" placeholder="Örn: Finans, Sağlık..." required>
+        </div>
+        <div class="form-group">
+          <label>Renk Seç</label>
+          <div class="color-picker-grid">
+            <label class="color-option"><input type="radio" name="catColor" value="#3b82f6" checked><span style="background-color: #3b82f6;"></span></label>
+            <label class="color-option"><input type="radio" name="catColor" value="#10b981"><span style="background-color: #10b981;"></span></label>
+            <label class="color-option"><input type="radio" name="catColor" value="#8b5cf6"><span style="background-color: #8b5cf6;"></span></label>
+            <label class="color-option"><input type="radio" name="catColor" value="#ec4899"><span style="background-color: #ec4899;"></span></label>
+            <label class="color-option"><input type="radio" name="catColor" value="#f59e0b"><span style="background-color: #f59e0b;"></span></label>
+            <label class="color-option"><input type="radio" name="catColor" value="#ef4444"><span style="background-color: #ef4444;"></span></label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancel-cat-modal-btn">İptal</button>
+          <button type="submit" class="btn btn-primary">Kategori Ekle</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- IMPORT BACKUP MODAL (Yedek İçe Aktar) -->
+  <div id="import-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>📤 Yedek İçe Aktar (JSON)</h3>
+        <button id="close-import-modal-btn" class="btn-close" aria-label="Kapat">&times;</button>
+      </div>
+      <form id="import-form" class="modal-form">
+        <div class="form-group">
+          <label for="import-file-input">SelfNote Yedek Dosyası Seçin (.json)</label>
+          <div id="import-dropzone" class="import-dropzone">
+            <input type="file" id="import-file-input" accept=".json,application/json" hidden>
+            <div class="import-drop-icon">📂</div>
+            <div class="import-drop-text">
+              <strong>Dosya seçmek için tıklayın</strong> veya <code>.json</code> yedek dosyasını buraya sürükleyin
+            </div>
+            <div id="import-file-name" class="import-file-name hidden"></div>
+          </div>
+        </div>
+
+        <div id="import-preview" class="import-preview hidden"></div>
+
+        <div class="form-group">
+          <label>İçe Aktarma Yöntemi</label>
+          <div class="import-mode-radios" role="radiogroup">
+            <label class="sidebar-radio-option import-radio-opt checked">
+              <input type="radio" name="importMode" value="merge" checked>
+              <span class="radio-dot"></span>
+              <span class="radio-text">
+                <strong>Mevcut Verilerin Üzerine Ekle (Birleştir)</strong>
+                <small>Mevcut sayfalarınız ve görevleriniz korunur, yedek yenileri olarak eklenir.</small>
+              </span>
+            </label>
+            <label class="sidebar-radio-option import-radio-opt danger-opt">
+              <input type="radio" name="importMode" value="replace">
+              <span class="radio-dot"></span>
+              <span class="radio-text">
+                <strong>Mevcut Verileri Sil ve Yedekten Geri Yükle</strong>
+                <small>⚠️ Tüm mevcut sayfa, çerçeve, görev ve etiketler silinip yedek birebir yüklenir.</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancel-import-modal-btn">Vazgeç</button>
+          <button type="submit" class="btn btn-primary" id="submit-import-btn" disabled>İçe Aktar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- CONFIRMATION MODAL (Silme Onay Popup'ı) -->
+  <div id="confirm-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="modal-card modal-sm confirm-modal-card">
+      <div class="modal-header">
+        <h3 id="confirm-modal-title">Silme Onayı</h3>
+        <button type="button" id="confirm-modal-close" class="btn-close" aria-label="Kapat">&times;</button>
+      </div>
+      <div class="confirm-modal-body">
+        <div class="confirm-modal-icon" id="confirm-modal-icon">⚠️</div>
+        <p id="confirm-modal-message" class="confirm-modal-message"></p>
+      </div>
+      <div class="modal-footer confirm-modal-footer">
+        <button type="button" class="btn btn-secondary" id="confirm-modal-cancel">Vazgeç</button>
+        <button type="button" class="btn btn-danger" id="confirm-modal-ok">Evet, Sil</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- EDIT TAG MODAL (Etiket Düzenle / Sil) -->
+  <div id="tag-edit-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="tag-edit-modal-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="tag-edit-modal-title">🏷️ Etiketi Düzenle</h3>
+        <button type="button" id="close-tag-edit-modal" class="btn-close" aria-label="Kapat">&times;</button>
+      </div>
+      <form id="tag-edit-form" class="modal-form">
+        <input type="hidden" id="edit-tag-id" value="">
+
+        <div class="form-group">
+          <label for="edit-tag-name">Etiket Adı</label>
+          <input type="text" id="edit-tag-name" class="form-control tag-edit-name-input" placeholder="Yeni etiket adı..." maxlength="40" required autocomplete="off">
+        </div>
+
+        <div class="form-group">
+          <label>Etiket Rengi</label>
+          <div id="edit-tag-colors" class="tag-edit-color-grid"></div>
+        </div>
+
+        <p id="edit-tag-impact" class="tag-edit-impact"></p>
+
+        <div class="modal-footer tag-edit-footer">
+          <button type="button" class="btn btn-outline btn-sm tag-edit-delete-btn" id="delete-tag-btn" title="Etiketi tüm görevlerden kalıcı olarak sil">🗑 Etiketi Sil</button>
+          <div class="tag-edit-footer-right">
+            <button type="button" class="btn btn-secondary" id="cancel-tag-edit-modal">Vazgeç</button>
+            <button type="submit" class="btn btn-primary" id="save-tag-edit-btn">Kaydet</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="/js/api.js?v=22"></script>
+  <script src="/js/ui.js?v=22"></script>
+  <script src="/js/pages.js?v=22"></script>
+  <script src="/js/app.js?v=22"></script>
+</body>
+</html>

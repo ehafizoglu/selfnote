@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Environment & secrets (NEVER commit!)
+.env
+.env.local
+.env.*.local
+
+# User SQLite database & backups (NEVER commit personal notes!)
+data/
+*.db
+*.db-shm
+*.db-wal
+selfnote_backup_*.json
+
+# Build / deploy archives & logs
+*.zip
+*.log
+npm-debug.log*
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
