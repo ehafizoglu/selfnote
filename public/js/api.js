@@ -28,6 +28,7 @@ const API = (() => {
     const token = getToken();
     const headers = {
       'Content-Type': 'application/json',
+      'X-Lang': LANG,
       ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
       ...(options.headers || {})
     };
@@ -41,14 +42,14 @@ const API = (() => {
       const response = await fetch(endpoint, config);
       const data = await response.json();
 
-      if (response.status === 401) {
+      if (response.status === 401 && token) {
         clearSession();
         window.dispatchEvent(new CustomEvent('auth:expired'));
-        throw new Error(data.error || 'Oturum süresi doldu.');
+        throw new Error(data.error || L('Oturum süresi doldu.', "Session expired."));
       }
 
       if (!response.ok) {
-        throw new Error(data.error || 'İşlem sırasında bir hata oluştu.');
+        throw new Error(data.error || L('İşlem sırasında bir hata oluştu.', "Something went wrong."));
       }
 
       return data;

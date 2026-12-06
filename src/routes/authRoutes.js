@@ -55,10 +55,10 @@ router.post('/register', async (req, res) => {
 
     // Create default categories
     const defaultCategories = [
-      { name: 'Kişisel', color: '#10b981' },
-      { name: 'İş', color: '#3b82f6' },
-      { name: 'Çalışma', color: '#8b5cf6' },
-      { name: 'Alışveriş', color: '#f59e0b' }
+      { name: req.t('Kişisel', 'Personal'), color: '#10b981' },
+      { name: req.t('İş', 'Work'), color: '#3b82f6' },
+      { name: req.t('Çalışma', 'Study'), color: '#8b5cf6' },
+      { name: req.t('Alışveriş', 'Shopping'), color: '#f59e0b' }
     ];
 
     for (const cat of defaultCategories) {
@@ -76,9 +76,9 @@ router.post('/register', async (req, res) => {
       `INSERT INTO tasks (user_id, title, description, category, priority, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
       newUserId,
-      'SelfNote\'a Hoş Geldiniz! 🎉',
-      'Bu örnek bir görevdir. Görevi tamamlamak için solundaki daireye tıklayıp tik atabilirsiniz. Tamamladığınız an saati kaydedilecektir!',
-      'Kişisel',
+      req.t('SelfNote\'a Hoş Geldiniz! 🎉', 'Welcome to SelfNote! 🎉'),
+      req.t('Bu örnek bir görevdir. Görevi tamamlamak için solundaki daireye tıklayıp tik atabilirsiniz. Tamamladığınız an saati kaydedilecektir!', 'This is a sample task. Click the circle to complete it; the time is recorded!'),
+      req.t('Kişisel', 'Personal'),
       'high',
       nowIso
     );

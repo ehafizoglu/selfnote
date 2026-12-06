@@ -45,7 +45,7 @@ pagesRouter.post('/', (req, res) => {
     const userId = req.user.id;
     const title = req.body.title && typeof req.body.title === 'string' && req.body.title.trim()
       ? req.body.title.trim()
-      : 'Yeni Sayfa';
+      : req.t('Yeni Sayfa', 'New Page');
 
     const orderRow = queryOne(
       'SELECT COALESCE(MAX(position), 0) + 1 AS next FROM pages WHERE user_id = ?',
@@ -117,7 +117,7 @@ pagesRouter.put('/:id', (req, res) => {
 
     const title = req.body.title && typeof req.body.title === 'string' && req.body.title.trim()
       ? req.body.title.trim()
-      : 'Yeni Sayfa';
+      : req.t('Yeni Sayfa', 'New Page');
 
     execute(
       'UPDATE pages SET title = ?, updated_at = ? WHERE id = ? AND user_id = ?',
@@ -305,7 +305,7 @@ pagesRouter.post('/:id/blocks', (req, res) => {
     const type = ['note', 'list'].includes(req.body.type) ? req.body.type : 'note';
     const title = req.body.title && typeof req.body.title === 'string' && req.body.title.trim()
       ? req.body.title.trim()
-      : (type === 'list' ? 'Yeni Görev Listesi' : '');
+      : (type === 'list' ? req.t('Yeni Görev Listesi', 'New Task List') : '');
     const color = normalizeColor(req.body.color);
 
     const orderRow = queryOne(
@@ -473,7 +473,7 @@ pagesRouter.post('/restore', (req, res) => {
     const userId = req.user.id;
     const title = req.body.title && typeof req.body.title === 'string' && req.body.title.trim()
       ? req.body.title.trim()
-      : 'Yeni Sayfa';
+      : req.t('Yeni Sayfa', 'New Page');
     const blocks = Array.isArray(req.body.blocks) ? req.body.blocks : [];
 
     const orderRow = queryOne(
@@ -547,7 +547,7 @@ pagesRouter.post('/:id/split-tasks', (req, res) => {
 
     const title = req.body.title && typeof req.body.title === 'string' && req.body.title.trim()
       ? req.body.title.trim().slice(0, 120)
-      : 'Etiketli Görevler';
+      : req.t('Etiketli Görevler', 'Tagged Tasks');
     const color = normalizeColor(req.body.color);
     const posX = req.body.pos_x !== undefined && req.body.pos_x !== null && Number.isFinite(Number(req.body.pos_x))
       ? Math.max(0, Math.round(Number(req.body.pos_x)))

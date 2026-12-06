@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="tr" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>SelfNote — Kişisel Görev Yönetimi, Not ve Proje Takip Uygulaması</title>
-  <meta name="description" content="SelfNote, ekipler ve bireyler için geliştirilmiş web tabanlı görev yönetimi, proje notları, akıllı etiket filtreleme ve tamamlanma zamanı takip uygulamasıdır.">
+  <title>SelfNote — Notes and Task Board</title>
+  <meta name="description" content="SelfNote is a web app for notes, task lists, tag filters and completion times.">
   <meta name="keywords" content="görev yönetimi, not uygulaması, proje takibi, yapılacaklar listesi, task manager, productivity, workspace, personal notes">
   <meta name="application-name" content="SelfNote">
   <meta name="author" content="Engin Hafizoglu">
@@ -51,14 +51,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
-  <link rel="stylesheet" href="/css/styles.css?v=22">
+  <link rel="stylesheet" href="/css/styles.css?v=23">
 </head>
 <body>
   <noscript>
-    <div style="padding:24px;max-width:640px;margin:40px auto;font-family:system-ui,sans-serif;line-height:1.6;">
-      <h1>SelfNote — Görev Yönetimi ve Not Uygulaması</h1>
-      <p>SelfNote, projelerinizi, görev listelerinizi ve çalışma notlarınızı düzenli takip etmeniz için geliştirilmiş modern bir üretkenlik uygulamasıdır. Uygulamayı kullanmak için tarayıcınızda JavaScript etkin olmalıdır.</p>
-    </div>
+    <p style="padding:24px;font-family:system-ui,sans-serif">SelfNote needs JavaScript. / SelfNote için JavaScript gereklidir.</p>
   </noscript>
   <div id="toast-container" class="toast-container"></div>
 
@@ -75,6 +72,11 @@
         <h1>SelfNote</h1>
         <p class="subtitle">Kişisel Görev & Not Defteriniz</p>
       </div>
+
+      <div class="lang-switch auth-lang" role="group" aria-label="Language">
+            <button type="button" class="lang-btn" data-lang="en" title="English">EN</button>
+            <button type="button" class="lang-btn" data-lang="tr" title="Türkçe">TR</button>
+          </div>
 
       <div class="auth-tabs">
         <button id="tab-login-btn" class="auth-tab active" type="button">Giriş Yap</button>
@@ -183,6 +185,11 @@
 
         <!-- User controls & Actions -->
         <div class="header-actions">
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button type="button" class="lang-btn" data-lang="en" title="English">EN</button>
+            <button type="button" class="lang-btn" data-lang="tr" title="Türkçe">TR</button>
+          </div>
+
           <button id="theme-toggle-btn" class="btn-icon" title="Temayı Değiştir" aria-label="Tema">
             <svg class="sun-icon" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
             <svg class="moon-icon" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
@@ -542,9 +549,10 @@
   </div>
 
   <!-- Scripts -->
-  <script src="/js/api.js?v=22"></script>
-  <script src="/js/ui.js?v=22"></script>
-  <script src="/js/pages.js?v=22"></script>
-  <script src="/js/app.js?v=22"></script>
+  <script src="/js/i18n.js?v=23"></script>
+  <script src="/js/api.js?v=23"></script>
+  <script src="/js/ui.js?v=23"></script>
+  <script src="/js/pages.js?v=23"></script>
+  <script src="/js/app.js?v=23"></script>
 </body>
 </html>

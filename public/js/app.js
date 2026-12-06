@@ -78,7 +78,20 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================
   // Initialization & Auth Flow
   // ==========================================
+  async function switchLanguage(lang) {
+    if (lang === LANG) return;
+    I18N.set(lang);
+    if (API.getToken()) {
+      await loadCategories();
+      renderModalTagSuggestions();
+    }
+    window.dispatchEvent(new CustomEvent('lang:change'));
+  }
+
   async function init() {
+    I18N.collect();
+    I18N.apply();
+    document.querySelectorAll('.lang-btn').forEach(b => b.addEventListener('click', () => switchLanguage(b.dataset.lang)));
     setupEventListeners();
 
     const token = API.getToken();
@@ -174,7 +187,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const chip = document.createElement('span');
       chip.className = 'modal-tag-chip';
       chip.style.setProperty('--tag-color', color);
-      chip.innerHTML = `#${UI.escapeHtml(name)} <button type="button" class="modal-tag-chip-rm" data-tag="${UI.escapeHtml(name)}" title="Kaldır">×</button>`;
+      chip.innerHTML = `#${UI.escapeHtml(name)} <button type="button" class="modal-tag-chip-rm" data-tag="${UI.escapeHtml(name)}" title="${L('Kaldır', 'Remove')}">×</button>`;
       modalTagChips.appendChild(chip);
     });
   }
@@ -189,7 +202,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const label = document.createElement('span');
     label.className = 'modal-tag-sug-label';
-    label.textContent = 'Mevcut etiketler:';
+    label.textContent = L('Mevcut etiketler:', "Existing tags:");
     modalTagSuggestions.appendChild(label);
 
     available.forEach(tg => {
@@ -257,7 +270,7 @@ document.addEventListener('DOMContentLoaded', () => {
         state.user = res.user;
         showAppScreen();
         await loadInitialData();
-        UI.showToast(`Hoş geldin, ${res.user.display_name}!`, 'success');
+        UI.showToast(L(`Hoş geldin, ${res.user.display_name}!`, `Welcome, ${res.user.display_name}!`), 'success');
         loginForm.reset();
       } catch (err) {
         UI.showToast(err.message, 'error');
@@ -276,7 +289,7 @@ document.addEventListener('DOMContentLoaded', () => {
         state.user = res.user;
         showAppScreen();
         await loadInitialData();
-        UI.showToast('Hesabınız başarıyla oluşturuldu! 🎉', 'success');
+        UI.showToast(L('Hesabınız başarıyla oluşturuldu! 🎉', "Your account was created! 🎉"), 'success');
         registerForm.reset();
       } catch (err) {
         UI.showToast(err.message, 'error');
@@ -289,7 +302,7 @@ document.addEventListener('DOMContentLoaded', () => {
       state.user = null;
       window.dispatchEvent(new CustomEvent('auth:logout'));
       showAuthScreen();
-      UI.showToast('Başarıyla çıkış yapıldı.', 'info');
+      UI.showToast(L('Başarıyla çıkış yapıldı.', "Signed out."), 'info');
     });
 
     // Theme Toggle
@@ -303,7 +316,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Export Data (Backup)
     exportBtn.addEventListener('click', () => {
       window.location.href = API.getExportUrl();
-      UI.showToast('Yedekleme dosyası indiriliyor...', 'info');
+      UI.showToast(L('Yedekleme dosyası indiriliyor...', "Downloading backup file..."), 'info');
     });
 
     // Import Data (Backup Restore)
@@ -321,7 +334,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (submitImportBtn) {
         submitImportBtn.disabled = true;
-        submitImportBtn.textContent = 'İçe Aktar';
+        submitImportBtn.textContent = L('İçe Aktar', "Import");
       }
       if (importModal) {
         importModal.querySelectorAll('.import-radio-opt').forEach(opt => {
@@ -351,7 +364,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const json = JSON.parse(String(reader.result || ''));
           const validKeys = ['pages', 'blocks', 'tasks', 'categories', 'tags'];
           if (!json || typeof json !== 'object' || !validKeys.some(k => Array.isArray(json[k]))) {
-            throw new Error('Bu dosya geçerli bir SelfNote yedeği değil.');
+            throw new Error(L('Bu dosya geçerli bir SelfNote yedeği değil.', "This file is not a valid SelfNote backup."));
           }
           parsedImportData = json;
 
@@ -359,7 +372,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const bCount = Array.isArray(json.blocks) ? json.blocks.length : 0;
           const tCount = Array.isArray(json.tasks) ? json.tasks.length : 0;
           const tgCount = Array.isArray(json.tags) ? json.tags.length : 0;
-          const exportedLabel = json.exportedAt ? UI.formatDate(json.exportedAt) : 'Bilinmiyor';
+          const exportedLabel = json.exportedAt ? UI.formatDate(json.exportedAt) : L('Bilinmiyor', "Unknown");
 
           if (importFileName) {
             importFileName.textContent = `✔ ${file.name}`;
@@ -367,15 +380,15 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           if (importPreview) {
             importPreview.innerHTML = `
-              <div class="import-preview-title">Yedek İçeriği Önizlemesi</div>
+              <div class="import-preview-title">${L('Yedek İçeriği Önizlemesi', 'Backup Preview')}</div>
               <div class="import-preview-stats">
-                <span>📄 <strong>${pCount}</strong> Sayfa</span>
-                <span>🧱 <strong>${bCount}</strong> Çerçeve</span>
-                <span>☑️ <strong>${tCount}</strong> Görev</span>
-                <span>🏷️ <strong>${tgCount}</strong> Etiket</span>
+                <span>📄 <strong>${pCount}</strong> ${L('Sayfa', 'Pages')}</span>
+                <span>🧱 <strong>${bCount}</strong> ${L('Çerçeve', 'Frames')}</span>
+                <span>☑️ <strong>${tCount}</strong> ${L('Görev', 'Tasks')}</span>
+                <span>🏷️ <strong>${tgCount}</strong> ${L('Etiket', 'Tags')}</span>
               </div>
               <div class="import-preview-meta">
-                Yedek tarihi: ${UI.escapeHtml(exportedLabel)}${json.user ? ` • Kullanıcı: ${UI.escapeHtml(json.user)}` : ''}
+                ${L('Yedek tarihi', 'Backup date')}: ${UI.escapeHtml(exportedLabel)}${json.user ? ` • ${L('Kullanıcı', 'User')}: ${UI.escapeHtml(json.user)}` : ''}
               </div>
             `;
             importPreview.classList.remove('hidden');
@@ -385,10 +398,10 @@ document.addEventListener('DOMContentLoaded', () => {
           parsedImportData = null;
           if (importPreview) importPreview.classList.add('hidden');
           if (submitImportBtn) submitImportBtn.disabled = true;
-          UI.showToast(err.message || 'JSON dosyası okunamadı.', 'error');
+          UI.showToast(err.message || L('JSON dosyası okunamadı.', "Could not read the JSON file."), 'error');
         }
       };
-      reader.onerror = () => UI.showToast('Dosya okunurken hata oluştu.', 'error');
+      reader.onerror = () => UI.showToast(L('Dosya okunurken hata oluştu.', "Error while reading the file."), 'error');
       reader.readAsText(file, 'utf-8');
     }
 
@@ -439,22 +452,22 @@ document.addEventListener('DOMContentLoaded', () => {
       importForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (!parsedImportData) {
-          UI.showToast('Lütfen önce geçerli bir JSON yedek dosyası seçin.', 'error');
+          UI.showToast(L('Lütfen önce geçerli bir JSON yedek dosyası seçin.', "Please choose a valid JSON backup first."), 'error');
           return;
         }
         const selectedMode = (importForm.querySelector('input[name="importMode"]:checked') || {}).value || 'merge';
         if (selectedMode === 'replace') {
           const ok = await UI.confirmAction({
-            title: 'Tüm Verileri Silip Geri Yükle',
-            message: 'Mevcut tüm sayfalarınız, çerçeveleriniz, görevleriniz ve etiketleriniz silinip yedek geri yüklenecek. Emin misiniz?',
-            confirmText: 'Evet, Geri Yükle'
+            title: L('Tüm Verileri Silip Geri Yükle', "Delete All Data and Restore"),
+            message: L('Mevcut tüm sayfalarınız, çerçeveleriniz, görevleriniz ve etiketleriniz silinip yedek geri yüklenecek. Emin misiniz?', "All your pages, frames, tasks and tags will be deleted and the backup restored. Are you sure?"),
+            confirmText: L('Evet, Geri Yükle', "Yes, Restore")
           });
           if (!ok) return;
         }
 
         if (submitImportBtn) {
           submitImportBtn.disabled = true;
-          submitImportBtn.textContent = 'Yükleniyor...';
+          submitImportBtn.textContent = L('Yükleniyor...', "Loading...");
         }
 
         try {
@@ -469,7 +482,7 @@ document.addEventListener('DOMContentLoaded', () => {
           UI.showToast(err.message, 'error');
           if (submitImportBtn) {
             submitImportBtn.disabled = false;
-            submitImportBtn.textContent = 'İçe Aktar';
+            submitImportBtn.textContent = L('İçe Aktar', "Import");
           }
         }
       });
@@ -547,7 +560,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       try {
         await API.createTask({ title, description, category, priority, due_date, is_starred, block_id: blockId, tags });
-        UI.showToast('Yeni görev eklendi! 🎉', 'success');
+        UI.showToast(L('Yeni görev eklendi! 🎉', "New task added! 🎉"), 'success');
         taskModalForm.dataset.blockId = '';
         state.modalTags = [];
         renderModalTagChips();
@@ -585,7 +598,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       try {
         await API.addCategory(name, color);
-        UI.showToast(`"${name}" kategorisi eklendi.`, 'success');
+        UI.showToast(L(`"${name}" kategorisi eklendi.`, `Category "${name}" added.`), 'success');
         categoryModal.classList.add('hidden');
         await loadCategories();
         modalTaskCategory.value = name;
@@ -608,7 +621,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Token Expired Event Handler
     window.addEventListener('auth:expired', () => {
       showAuthScreen();
-      UI.showToast('Oturum süresi doldu, lütfen tekrar giriş yapın.', 'error');
+      UI.showToast(L('Oturum süresi doldu, lütfen tekrar giriş yapın.', "Session expired, please sign in again."), 'error');
     });
   }
 

@@ -40,9 +40,11 @@ const Pages = (() => {
   // ==========================================
   // Helpers
   // ==========================================
+  const pendingSaves = {};
   function debounce(key, fn, ms = 700) {
     clearTimeout(saveTimers[key]);
-    saveTimers[key] = setTimeout(fn, ms);
+    pendingSaves[key] = fn;
+    saveTimers[key] = setTimeout(() => { delete pendingSaves[key]; fn(); }, ms);
   }
 
   function setSaveHint(frame, text) {
@@ -308,7 +310,7 @@ const Pages = (() => {
     if (els.sidebarToggleBtn) {
       const visuallyOpen = (mode === 'pinned' && !isMobileViewport()) || state.sidebarOverlayOpen;
       els.sidebarToggleBtn.classList.toggle('active', visuallyOpen);
-      els.sidebarToggleBtn.title = visuallyOpen ? 'Sol menüyü kapat' : 'Sol menüyü aç';
+      els.sidebarToggleBtn.title = visuallyOpen ? L('Sol menüyü kapat', "Close left menu") : L('Sol menüyü aç', "Open left menu");
     }
   }
 
@@ -337,7 +339,7 @@ const Pages = (() => {
     } else if (mode === 'closed') {
       state.sidebarOverlayOpen = false;
       if (options.fromUser && prevMode !== 'closed') {
-        UI.showToast('Sol menü kapatıldı — ☰ butonuyla dilediğin zaman açabilirsin.', 'info');
+        UI.showToast(L('Sol menü kapatıldı — ☰ butonuyla dilediğin zaman açabilirsin.', "Left menu closed. Open it any time with ☰."), 'info');
       }
     } else if (mode === 'auto') {
       // Kullanıcı radyo butonunu tıklarken menü hemen yüzüne kapanmasın; fare çıkınca kapansın
@@ -485,15 +487,15 @@ const Pages = (() => {
       const tab = document.createElement('button');
       tab.className = `page-tab ${page.id == state.activeId ? 'active' : ''}`;
       tab.dataset.pageId = page.id;
-      tab.textContent = page.title || 'Adsız Sayfa';
+      tab.textContent = page.title || L('Adsız Sayfa', "Untitled Page");
       els.pageTabs.appendChild(tab);
     });
 
     const addTab = document.createElement('button');
     addTab.className = 'page-tab page-tab-add';
     addTab.dataset.action = 'new-page';
-    addTab.title = 'Yeni Sayfa Oluştur';
-    addTab.textContent = '＋ Yeni Sayfa';
+    addTab.title = L('Yeni Sayfa Oluştur', "Create new page");
+    addTab.textContent = L('＋ Yeni Sayfa', "＋ New Page");
     els.pageTabs.appendChild(addTab);
   }
 
@@ -511,7 +513,7 @@ const Pages = (() => {
   // Arama: Genel Sayfa Araması & Çerçeve İçi Arama
   // ==========================================
   function trLower(str) {
-    return String(str || '').toLocaleLowerCase('tr-TR');
+    return String(str || '').toLocaleLowerCase(LOC());
   }
 
   function getFrameSearch(blockId) {
@@ -609,13 +611,13 @@ const Pages = (() => {
       } else if (contentHits.length > 0) {
         countEl.textContent = fs.matchIndex >= 0
           ? `${fs.matchIndex + 1} / ${contentHits.length}`
-          : `${contentHits.length} eşleşme`;
+          : L(`${contentHits.length} eşleşme`, `${contentHits.length} match(es)`);
         countEl.classList.remove('zero');
       } else if (titleMatch) {
-        countEl.textContent = 'Başlıkta';
+        countEl.textContent = L('Başlıkta', "In title");
         countEl.classList.remove('zero');
       } else {
-        countEl.textContent = '0 sonuç';
+        countEl.textContent = L('0 sonuç', "0 results");
         countEl.classList.add('zero');
       }
     }
@@ -625,7 +627,7 @@ const Pages = (() => {
       const showBadge = !!globalQuery && !fs.open && totalHits > 0;
       noteBadge.classList.toggle('hidden', !showBadge);
       if (showBadge) {
-        noteBadge.textContent = contentHits.length > 0 ? `🔍 ${contentHits.length}` : '🔍 Başlık';
+        noteBadge.textContent = contentHits.length > 0 ? `🔍 ${contentHits.length}` : L('🔍 Başlık', '🔍 Title');
       }
     }
 
@@ -690,7 +692,7 @@ const Pages = (() => {
       }
     }
 
-    els.pageSearchCount.textContent = `${totalMatches} sonuç`;
+    els.pageSearchCount.textContent = L(`${totalMatches} sonuç`, P(totalMatches, 'result'));
     els.pageSearchCount.classList.toggle('zero', totalMatches === 0);
     els.pageSearchCount.classList.remove('hidden');
   }
@@ -825,8 +827,8 @@ const Pages = (() => {
 
     if (els.editTagImpact) {
       els.editTagImpact.textContent = totalCount !== null
-        ? `Bu değişiklik, "#${tagObj.name}" etiketinin atandığı tüm görevlere (${totalCount} görev) anında yansır.`
-        : `Bu değişiklik, "#${tagObj.name}" etiketinin atandığı tüm görevlere anında yansır.`;
+        ? L(`Bu değişiklik, "#${tagObj.name}" etiketinin atandığı tüm görevlere (${totalCount} görev) anında yansır.`, `This change applies at once to every task tagged "#${tagObj.name}" (${P(totalCount, 'task')}).`)
+        : L(`Bu değişiklik, "#${tagObj.name}" etiketinin atandığı tüm görevlere anında yansır.`, `This change applies at once to every task tagged "#${tagObj.name}".`);
     }
 
     els.tagEditModal.classList.remove('hidden');
@@ -896,7 +898,7 @@ const Pages = (() => {
         const newName = cleanTagName(els.editTagName.value);
         const newColor = (els.editTagColors && els.editTagColors.dataset.selectedColor) || '#6366f1';
         if (!id || !newName) {
-          UI.showToast('Etiket adı boş bırakılamaz.', 'error');
+          UI.showToast(L('Etiket adı boş bırakılamaz.', "Tag name cannot be empty."), 'error');
           return;
         }
 
@@ -924,8 +926,8 @@ const Pages = (() => {
 
           UI.showToast(
             oldName && oldName !== updated.name
-              ? `🏷️ "#${oldName}" etiketi "#${updated.name}" olarak güncellendi.`
-              : `🏷️ "#${updated.name}" etiketi güncellendi.`,
+              ? L(`🏷️ "#${oldName}" etiketi "#${updated.name}" olarak güncellendi.`, `🏷️ Tag "#${oldName}" renamed to "#${updated.name}".`)
+              : L(`🏷️ "#${updated.name}" etiketi güncellendi.`, `🏷️ Tag "#${updated.name}" updated.`),
             'success'
           );
         } catch (err) {
@@ -942,9 +944,9 @@ const Pages = (() => {
         const name = (tagObj && tagObj.name) || els.editTagName.value || '';
 
         const confirmed = await UI.confirmAction({
-          title: 'Etiketi Kalıcı Olarak Sil',
-          message: `"#${name}" etiketini silmek istediğinizden emin misiniz? Bu etiket atanmış olduğu tüm görevlerden kaldırılır (görevler silinmez).`,
-          confirmText: 'Evet, Etiketi Sil'
+          title: L('Etiketi Kalıcı Olarak Sil', "Delete Tag Permanently"),
+          message: L(`"#${name}" etiketini silmek istediğinizden emin misiniz? Bu etiket atanmış olduğu tüm görevlerden kaldırılır (görevler silinmez).`, `Delete tag "#${name}"? It is removed from all its tasks (tasks are not deleted).`),
+          confirmText: L('Evet, Etiketi Sil', "Yes, Delete Tag")
         });
         if (!confirmed) return;
 
@@ -960,7 +962,7 @@ const Pages = (() => {
           await loadUserTags();
           closeTagEditModal();
           applySearchAndFilterToView();
-          UI.showToast(`"#${name}" etiketi tüm görevlerden kaldırıldı.`, 'info');
+          UI.showToast(L(`"#${name}" etiketi tüm görevlerden kaldırıldı.`, `Tag "#${name}" removed from all tasks.`), 'info');
         } catch (err) {
           UI.showToast(err.message, 'error');
         }
@@ -1026,7 +1028,7 @@ const Pages = (() => {
   async function splitFilteredTasksToNewList() {
     if (!state.activeId) return;
     if (!isTagFilterActive()) {
-      UI.showToast('Önce yukarıdaki bardan bir veya birden fazla etiket seçin.', 'info');
+      UI.showToast(L('Önce yukarıdaki bardan bir veya birden fazla etiket seçin.', "First select one or more tags in the bar above."), 'info');
       return;
     }
 
@@ -1043,8 +1045,8 @@ const Pages = (() => {
     if (matchedTasks.length === 0) {
       UI.showToast(
         state.selectedTags.length > 1 && state.tagMode === 'AND'
-          ? 'Seçili tüm etiketlere aynı anda sahip görev yok. "VEYA (Birleşim)" modunu deneyebilirsiniz.'
-          : 'Ayrı listeye taşınacak eşleşen görev bulunamadı.',
+          ? L('Seçili tüm etiketlere aynı anda sahip görev yok. "VEYA (Birleşim)" modunu deneyebilirsiniz.', "No task has all selected tags. Try \"OR (any)\".")
+          : L('Ayrı listeye taşınacak eşleşen görev bulunamadı.', "No matching task to move."),
         'info'
       );
       return;
@@ -1066,7 +1068,7 @@ const Pages = (() => {
     const joiner = state.tagMode === 'OR' ? ' / ' : ' + ';
     const defaultTitle = selectedTagObjects.length
       ? selectedTagObjects.map(tg => `#${tg.name}`).join(joiner)
-      : 'Etiketli Görevler';
+      : L('Etiketli Görevler', "Tagged Tasks");
     const frameColor = (selectedTagObjects[0] && selectedTagObjects[0].color) || null;
     const pos = computeNextFreeFramePos();
 
@@ -1097,15 +1099,15 @@ const Pages = (() => {
         }
       }
 
-      UI.showToast(`✂️ ${res.moved_count} görev "${defaultTitle}" listesine ayrıldı.`, 'success', {
+      UI.showToast(L(`✂️ ${res.moved_count} görev "${defaultTitle}" listesine ayrıldı.`, `✂️ ${P(res.moved_count, 'task')} split into "${defaultTitle}".`), 'success', {
         action: undoPayload ? {
-          label: '↩ Geri Al',
+          label: L('↩ Geri Al', "↩ Undo"),
           handler: async () => {
             try {
               await API.unsplitBlock(undoPayload);
               await loadUserTags();
               await selectPage(state.activeId);
-              UI.showToast('Görevler eski listelerine geri taşındı. ✔', 'success');
+              UI.showToast(L('Görevler eski listelerine geri taşındı. ✔', "Tasks moved back to their lists. ✔"), 'success');
             } catch (err) {
               UI.showToast(err.message, 'error');
             }
@@ -1327,7 +1329,7 @@ const Pages = (() => {
     if (displayTags.length === 0) {
       const hint = document.createElement('span');
       hint.className = 'tag-bar-empty';
-      hint.textContent = 'Henüz etiket yok — bir görevin 🏷️ butonundan veya #etiket yazarak ekleyin';
+      hint.textContent = L('Henüz etiket yok — bir görevin 🏷️ butonundan veya #etiket yazarak ekleyin', "No tags yet. Add one with 🏷️ on a task or by typing #tag");
       els.tagBarList.appendChild(hint);
     } else {
       displayTags.forEach(tg => {
@@ -1338,13 +1340,13 @@ const Pages = (() => {
         pill.dataset.tagId = tg.id;
         pill.style.setProperty('--tag-color', tg.color);
         pill.title = isSelected
-          ? `#${tg.name} filtresini kaldır • Sürükleyerek sırayı değiştirebilirsin`
-          : `#${tg.name} etiketine göre filtrele (${tg.count} görev) • Sürükleyerek sırayı değiştirebilirsin`;
+          ? L(`#${tg.name} filtresini kaldır • Sürükleyerek sırayı değiştirebilirsin`, `Remove #${tg.name} filter • Drag to reorder`)
+          : L(`#${tg.name} etiketine göre filtrele (${tg.count} görev) • Sürükleyerek sırayı değiştirebilirsin`, `Filter by #${tg.name} (${P(tg.count, 'task')}) • Drag to reorder`);
         pill.innerHTML = `
           ${isSelected ? '<span class="tag-pill-check">✓</span>' : ''}
           <span class="tag-pill-hash">#</span><span class="tag-pill-name">${escAttr(tg.name)}</span>
           <span class="tag-pill-count">${tg.count}</span>
-          <span class="tag-pill-edit" role="button" tabindex="0" data-tag-id="${tg.id}" title="Etiketi düzenle (isim / renk / sil)">✎</span>
+          <span class="tag-pill-edit" role="button" tabindex="0" data-tag-id="${tg.id}" title="${L("Etiketi düzenle (isim / renk / sil)", "Edit tag (name / color / delete)")}">✎</span>
         `;
         els.tagBarList.appendChild(pill);
       });
@@ -1364,9 +1366,9 @@ const Pages = (() => {
       els.tagFilterSummary.classList.toggle('hidden', !active);
       if (active) {
         const modePrefix = state.selectedTags.length > 1
-          ? (state.tagMode === 'AND' ? 'VE (Kesişim) • ' : 'VEYA (Birleşim) • ')
+          ? (state.tagMode === 'AND' ? L('VE (Kesişim) • ', "AND (all) • ") : L('VEYA (Birleşim) • ', "OR (any) • "))
           : '';
-        els.tagFilterSummary.textContent = `${modePrefix}${matchedTasks} / ${totalTasks} görev`;
+        els.tagFilterSummary.textContent = `${modePrefix}${matchedTasks} / ${totalTasks} ${L('görev', 'tasks')}`;
       }
     }
     if (els.tagSplitBtn) {
@@ -1374,8 +1376,8 @@ const Pages = (() => {
       els.tagSplitBtn.classList.remove('hidden');
       els.tagSplitBtn.classList.toggle('ready', canSplit);
       els.tagSplitBtn.textContent = canSplit
-        ? `✂️ Ayrı Görev Listesi Oluştur (${matchedTasks})`
-        : '✂️ Ayrı Görev Listesi Oluştur';
+        ? L(`✂️ Ayrı Görev Listesi Oluştur (${matchedTasks})`, `✂️ Split into New List (${matchedTasks})`)
+        : L('✂️ Ayrı Görev Listesi Oluştur', "✂️ Split into New List");
     }
     if (els.tagFilterClear) {
       els.tagFilterClear.classList.toggle('hidden', !active);
@@ -1408,8 +1410,8 @@ const Pages = (() => {
 
   async function newPage() {
     try {
-      const res = await API.createPage('Yeni Sayfa');
-      UI.showToast('Yeni sayfa oluşturuldu! 📄', 'success');
+      const res = await API.createPage(L('Yeni Sayfa', "New Page"));
+      UI.showToast(L('Yeni sayfa oluşturuldu! 📄', "New page created! 📄"), 'success');
       await loadPages();
       await selectPage(res.page.id);
       els.pageTitleInput.focus();
@@ -1428,7 +1430,7 @@ const Pages = (() => {
     els.pageTitleInput.value = title;
     if (els.sidebarPageControls) els.sidebarPageControls.classList.remove('hidden');
     if (els.headerActivePage) {
-      els.headerActivePage.textContent = title || 'Adsız Sayfa';
+      els.headerActivePage.textContent = title || L('Adsız Sayfa', "Untitled Page");
       els.headerActivePage.classList.remove('hidden');
     }
     renderTagFilterBar();
@@ -1444,7 +1446,7 @@ const Pages = (() => {
     if (state.blocks.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'blocks-empty';
-      empty.innerHTML = '<p>Henüz çerçeve yok.</p><p>Aşağıdaki butonlardan <strong>Not Çerçevesi</strong> veya <strong>Görev Listesi Çerçevesi</strong> ekleyin, sonra istediğiniz yere sürükleyin.</p>';
+      empty.innerHTML = L('<p>Henüz çerçeve yok.</p><p>Aşağıdaki butonlardan <strong>Not Çerçevesi</strong> veya <strong>Görev Listesi Çerçevesi</strong> ekleyin, sonra istediğiniz yere sürükleyin.</p>', '<p>No frames yet.</p><p>Add a <strong>Note Frame</strong> or <strong>Task List Frame</strong> with the buttons below, then drag it anywhere.</p>');
       els.blocksList.appendChild(empty);
       return;
     }
@@ -1469,38 +1471,38 @@ const Pages = (() => {
 
     frame.innerHTML = `
       <div class="block-header">
-        <span class="block-icon grip" title="Buradan tutup sürükleyin">⠿</span>
-        <input class="block-title-input" placeholder="${block.type === 'list' ? 'Görev listesi adı...' : 'Çerçeve başlığı (isteğe bağlı)...'}">
-        <span class="save-hint">Kaydedildi ✔</span>
-        ${block.type === 'note' ? '<button type="button" class="note-search-badge hidden" data-action="note-match-next" title="Sonraki eşleşmeye git"></button>' : ''}
+        <span class="block-icon grip" title="${L("Buradan tutup sürükleyin", "Drag from here")}">⠿</span>
+        <input class="block-title-input" placeholder="${block.type === 'list' ? L('Görev listesi adı...', "Task list name...") : L('Çerçeve başlığı (isteğe bağlı)...', "Frame title (optional)...")}">
+        <span class="save-hint">${L('Kaydedildi ✔', 'Saved ✔')}</span>
+        ${block.type === 'note' ? '<button type="button" class="note-search-badge hidden" data-action="note-match-next" title="' + L('Sonraki eşleşmeye git', 'Go to next match') + '"></button>' : ''}
         <div class="block-actions">
-          <button class="block-btn-action btn-frame-search ${fs.open ? 'active' : ''}" data-action="frame-search" title="Bu çerçevede ara">🔍</button>
-          ${block.type === 'note' ? '<button class="block-btn-action btn-format block-format-btn" data-action="block-format" title="Yazı biçimi (boyut / kalın / italik)">Aa</button>' : ''}
-          ${block.type === 'list' ? '<button class="block-btn-action btn-columns" data-action="columns" title="Kolon Sayısı (görevler yan yana dizilir)">▦</button>' : ''}
-          <button class="block-btn-action btn-color" data-action="color" title="Çerçeve Rengi">🎨</button>
-          <button class="block-btn-action btn-delete" data-action="delete" title="Çerçeveyi Sil">×</button>
+          <button class="block-btn-action btn-frame-search ${fs.open ? 'active' : ''}" data-action="frame-search" title="${L("Bu çerçevede ara", "Search this frame")}">🔍</button>
+          ${block.type === 'note' ? '<button class="block-btn-action btn-format block-format-btn" data-action="block-format" title="' + L('Yazı biçimi (boyut / kalın / italik)', 'Text format (size / bold / italic)') + '">Aa</button>' : ''}
+          ${block.type === 'list' ? '<button class="block-btn-action btn-columns" data-action="columns" title="${L("Kolon Sayısı (görevler yan yana dizilir)", "Columns (tasks side by side)")}">▦</button>' : ''}
+          <button class="block-btn-action btn-color" data-action="color" title="${L("Çerçeve Rengi", "Frame color")}">🎨</button>
+          <button class="block-btn-action btn-delete" data-action="delete" title="${L("Çerçeveyi Sil", "Delete frame")}">×</button>
         </div>
       </div>
       <div class="block-search-bar ${fs.open ? '' : 'hidden'}">
-        <input type="text" class="block-search-input" placeholder="${block.type === 'note' ? 'Bu notta ara (Enter: sonraki)...' : 'Bu listede ara...'}" autocomplete="off">
+        <input type="text" class="block-search-input" placeholder="${block.type === 'note' ? L('Bu notta ara (Enter: sonraki)...', "Search this note (Enter: next)...") : L('Bu listede ara...', "Search this list...")}" autocomplete="off">
         <span class="block-search-count"></span>
         ${block.type === 'note' ? `
-          <button type="button" class="block-search-nav" data-action="note-match-prev" title="Önceki eşleşme (Shift+Enter)">‹</button>
-          <button type="button" class="block-search-nav" data-action="note-match-next" title="Sonraki eşleşme (Enter)">›</button>
+          <button type="button" class="block-search-nav" data-action="note-match-prev" title="${L("Önceki eşleşme (Shift+Enter)", "Previous match (Shift+Enter)")}">‹</button>
+          <button type="button" class="block-search-nav" data-action="note-match-next" title="${L("Sonraki eşleşme (Enter)", "Next match (Enter)")}">›</button>
         ` : ''}
-        <button type="button" class="block-search-clear" data-action="frame-search-close" title="Aramayı kapat (Esc)">×</button>
+        <button type="button" class="block-search-clear" data-action="frame-search-close" title="${L("Aramayı kapat (Esc)", "Close search (Esc)")}">×</button>
       </div>
       <div class="color-palette hidden"></div>
       ${block.type === 'note' ? '<div class="block-format-palette hidden"></div>' : ''}
       ${block.type === 'list' ? '<div class="columns-palette hidden"></div>' : ''}
-      <div class="block-rz rz-n" data-edge="n" title="Üst kenardan boyutlandır"></div>
-      <div class="block-rz rz-s" data-edge="s" title="Alt kenardan boyutlandır"></div>
-      <div class="block-rz rz-e" data-edge="e" title="Sağ kenardan boyutlandır"></div>
-      <div class="block-rz rz-w" data-edge="w" title="Sol kenardan boyutlandır"></div>
-      <div class="block-rz rz-ne" data-edge="ne" title="Köşeden boyutlandır"></div>
-      <div class="block-rz rz-nw" data-edge="nw" title="Köşeden boyutlandır"></div>
-      <div class="block-rz rz-se" data-edge="se" title="Köşeden boyutlandır"></div>
-      <div class="block-rz rz-sw" data-edge="sw" title="Köşeden boyutlandır"></div>
+      <div class="block-rz rz-n" data-edge="n" title="${L("Üst kenardan boyutlandır", "Resize from top edge")}"></div>
+      <div class="block-rz rz-s" data-edge="s" title="${L("Alt kenardan boyutlandır", "Resize from bottom edge")}"></div>
+      <div class="block-rz rz-e" data-edge="e" title="${L("Sağ kenardan boyutlandır", "Resize from right edge")}"></div>
+      <div class="block-rz rz-w" data-edge="w" title="${L("Sol kenardan boyutlandır", "Resize from left edge")}"></div>
+      <div class="block-rz rz-ne" data-edge="ne" title="${L("Köşeden boyutlandır", "Resize from corner")}"></div>
+      <div class="block-rz rz-nw" data-edge="nw" title="${L("Köşeden boyutlandır", "Resize from corner")}"></div>
+      <div class="block-rz rz-se" data-edge="se" title="${L("Köşeden boyutlandır", "Resize from corner")}"></div>
+      <div class="block-rz rz-sw" data-edge="sw" title="${L("Köşeden boyutlandır", "Resize from corner")}"></div>
     `;
 
     frame.querySelector('.block-title-input').value = block.title || '';
@@ -1531,7 +1533,7 @@ const Pages = (() => {
       const textarea = document.createElement('textarea');
       textarea.className = 'block-note-input';
       textarea.rows = 8;
-      textarea.placeholder = 'Bu çerçeve içine notunuzu yazın... (otomatik kaydedilir)';
+      textarea.placeholder = L('Bu çerçeve içine notunuzu yazın... (otomatik kaydedilir)', "Write your note here... (saves automatically)");
       textarea.value = block.content || '';
       frame.appendChild(textarea);
       renderBlockFormatPalette(frame.querySelector('.block-format-palette'), block);
@@ -1542,7 +1544,7 @@ const Pages = (() => {
       listBody.className = 'block-list-body';
       listBody.innerHTML = `
         <div class="add-task-bar">
-          <input class="add-task-input" placeholder="Görev ekle (#etiket destekler), Enter'a basın..." maxlength="200">
+          <input class="add-task-input" placeholder="${L("Görev ekle (#etiket destekler), Enter'a basın...", "Add a task (#tags work), press Enter...")}" maxlength="200">
         </div>
         <div class="block-tasks cols-${cols}"></div>
       `;
@@ -1559,9 +1561,9 @@ const Pages = (() => {
     const current = Math.max(1, Math.min(3, Number(block.columns) || 1));
     container.innerHTML = `
       <span class="fmt-label">Kolon:</span>
-      <button class="col-opt ${current === 1 ? 'active' : ''}" data-action="set-columns" data-cols="1" title="Tek kolon (alt alta)">1</button>
-      <button class="col-opt ${current === 2 ? 'active' : ''}" data-action="set-columns" data-cols="2" title="2 kolon (yan yana)">2</button>
-      <button class="col-opt ${current === 3 ? 'active' : ''}" data-action="set-columns" data-cols="3" title="3 kolon (yan yana)">3</button>
+      <button class="col-opt ${current === 1 ? 'active' : ''}" data-action="set-columns" data-cols="1" title="${L("Tek kolon (alt alta)", "One column")}">1</button>
+      <button class="col-opt ${current === 2 ? 'active' : ''}" data-action="set-columns" data-cols="2" title="${L("2 kolon (yan yana)", "2 columns")}">2</button>
+      <button class="col-opt ${current === 3 ? 'active' : ''}" data-action="set-columns" data-cols="3" title="${L("3 kolon (yan yana)", "3 columns")}">3</button>
     `;
   }
 
@@ -1587,7 +1589,7 @@ const Pages = (() => {
     defaultBtn.className = 'color-swatch default-swatch';
     defaultBtn.dataset.action = 'set-color';
     defaultBtn.dataset.color = '';
-    defaultBtn.title = 'Varsayılan renk (tip rengi)';
+    defaultBtn.title = L('Varsayılan renk (tip rengi)', "Default color");
     container.appendChild(defaultBtn);
 
     colors.forEach(c => {
@@ -1641,7 +1643,7 @@ const Pages = (() => {
       updateFrameListSearchUI(0, 0);
       const hint = document.createElement('div');
       hint.className = 'block-tasks-empty';
-      hint.textContent = 'Bu listede henüz görev yok. Yukarıya yazıp Enter\'a basın.';
+      hint.textContent = L('Bu listede henüz görev yok. Yukarıya yazıp Enter\'a basın.', "No tasks yet. Type above and press Enter.");
       container.appendChild(hint);
       return;
     }
@@ -1660,11 +1662,11 @@ const Pages = (() => {
       const hint = document.createElement('div');
       hint.className = 'block-tasks-empty filtered-empty';
       if (hasSearch && filteringByTags) {
-        hint.textContent = 'Seçili etiketler ve aramayla eşleşen görev yok.';
+        hint.textContent = L('Seçili etiketler ve aramayla eşleşen görev yok.', "No task matches the selected tags and search.");
       } else if (hasSearch) {
-        hint.textContent = 'Aramayla eşleşen görev yok.';
+        hint.textContent = L('Aramayla eşleşen görev yok.', "No task matches the search.");
       } else {
-        hint.textContent = 'Seçili etiketlerle eşleşen görev yok.';
+        hint.textContent = L('Seçili etiketlerle eşleşen görev yok.', "No task matches the selected tags.");
       }
       container.appendChild(hint);
       return;
@@ -1762,18 +1764,18 @@ const Pages = (() => {
 
     row.innerHTML = `
       <div class="mini-task-main">
-        <span class="mini-drag-handle" title="Sürükleyerek sırayı değiştirin">⋮⋮</span>
-        <button class="mini-check-btn" data-action="toggle" title="${task.is_completed ? 'Tiki kaldır (geri al)' : 'Tamamlandı işaretle (saat kaydedilir)'}">
+        <span class="mini-drag-handle" title="${L("Sürükleyerek sırayı değiştirin", "Drag to reorder")}">⋮⋮</span>
+        <button class="mini-check-btn" data-action="toggle" title="${task.is_completed ? L('Tiki kaldır (geri al)', "Uncheck (undo)") : L('Tamamlandı işaretle (saat kaydedilir)', "Mark done (time is recorded)")}">
           <div class="checkbox-circle mini ${task.is_completed ? 'done' : ''}">
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
           </div>
         </button>
         <textarea class="mini-task-input ${task.is_completed ? 'done' : ''}" rows="1" maxlength="2000"></textarea>
-        <span class="mini-task-time" title="Tamamlanma Saati"></span>
-        <button class="mini-tag-btn ${taskTags.length ? 'has-tags' : ''}" data-action="tags" title="Etiket ekle / düzenle">🏷️</button>
-        <button class="mini-sub-btn ${isSub ? 'is-sub' : ''}" data-action="add-subtask" title="Alt görev ekle ↳ (ya da satıra yazıp Tab'a basın)">↳</button>
-        <button class="mini-format-btn" data-action="format" title="Yazı biçimi (boyut / kalın / italik)">Aa</button>
-        <button class="mini-delete-btn" data-action="delete" title="Görevi Sil">×</button>
+        <span class="mini-task-time" title="${L("Tamamlanma Saati", "Completion time")}"></span>
+        <button class="mini-tag-btn ${taskTags.length ? 'has-tags' : ''}" data-action="tags" title="${L("Etiket ekle / düzenle", "Add / edit tags")}">🏷️</button>
+        <button class="mini-sub-btn ${isSub ? 'is-sub' : ''}" data-action="add-subtask" title="${L("Alt görev ekle ↳ (ya da satıra yazıp Tab'a basın)", "Add subtask ↳ (or type in a row and press Tab)")}">↳</button>
+        <button class="mini-format-btn" data-action="format" title="${L('Yazı biçimi (boyut / kalın / italik)', 'Text format (size / bold / italic)')}">Aa</button>
+        <button class="mini-delete-btn" data-action="delete" title="${L("Görevi Sil", "Delete task")}">×</button>
       </div>
       <div class="mini-task-tags ${taskTags.length ? '' : 'hidden'}"></div>
       <div class="mini-format-palette hidden"></div>
@@ -1811,8 +1813,8 @@ const Pages = (() => {
       chip.className = `mini-tag-chip ${isSelected ? 'active-filter' : ''}`;
       chip.style.setProperty('--tag-color', tg.color || '#6366f1');
       chip.innerHTML = `
-        <button type="button" class="mini-tag-chip-label" data-action="filter-tag" data-tag-id="${tg.id}" title="Bu etikete göre filtrele">#${escAttr(tg.name)}</button>
-        <button type="button" class="mini-tag-remove" data-action="remove-task-tag" data-tag-name="${escAttr(tg.name)}" title="Bu etiketi görevden kaldır">×</button>
+        <button type="button" class="mini-tag-chip-label" data-action="filter-tag" data-tag-id="${tg.id}" title="${L("Bu etikete göre filtrele", "Filter by this tag")}">#${escAttr(tg.name)}</button>
+        <button type="button" class="mini-tag-remove" data-action="remove-task-tag" data-tag-name="${escAttr(tg.name)}" title="${L("Bu etiketi görevden kaldır", "Remove this tag from task")}">×</button>
       `;
       tagsWrap.appendChild(chip);
     });
@@ -1826,26 +1828,26 @@ const Pages = (() => {
 
     palette.innerHTML = `
       <div class="tag-palette-header">
-        <span class="fmt-label">Görev Etiketleri</span>
+        <span class="fmt-label">${L('Görev Etiketleri', 'Task Tags')}</span>
       </div>
       <div class="tag-palette-current">
         ${taskTags.length
           ? taskTags.map(tg => `
               <span class="tag-pal-chip" style="--tag-color: ${escAttr(tg.color || '#6366f1')};">
                 #${escAttr(tg.name)}
-                <button type="button" class="tag-pal-rm" data-action="remove-task-tag" data-tag-name="${escAttr(tg.name)}" title="Kaldır">×</button>
+                <button type="button" class="tag-pal-rm" data-action="remove-task-tag" data-tag-name="${escAttr(tg.name)}" title="${L("Kaldır", "Remove")}">×</button>
               </span>
             `).join('')
-          : '<span class="tag-pal-empty">Etiket atanmamış</span>'
+          : `<span class="tag-pal-empty">${L('Etiket atanmamış', 'No tags')}</span>`
         }
       </div>
       <div class="tag-palette-input-row">
-        <input type="text" class="tag-palette-input" placeholder="Yeni etiket yaz, Enter..." maxlength="40" autocomplete="off">
+        <input type="text" class="tag-palette-input" placeholder="${L("Yeni etiket yaz, Enter...", "Type a new tag, Enter...")}" maxlength="40" autocomplete="off">
         <button type="button" class="tag-palette-add-btn" data-action="submit-task-tag">Ekle</button>
       </div>
       ${suggestions.length ? `
         <div class="tag-palette-suggestions">
-          <span class="tag-pal-sug-title">Hızlı ekle:</span>
+          <span class="tag-pal-sug-title">${L('Hızlı ekle:', 'Quick add:')}</span>
           ${suggestions.map(tg => `
             <button type="button" class="tag-pal-sug-btn" data-action="add-existing-tag" data-tag-name="${escAttr(tg.name)}" style="--tag-color: ${escAttr(tg.color || '#6366f1')};">
               + #${escAttr(tg.name)}
@@ -1867,7 +1869,7 @@ const Pages = (() => {
       if (res.task && Array.isArray(res.task.tags)) {
         task.tags = res.task.tags;
       } else if (nextTagNames.length > 0) {
-        UI.showToast('Sunucu etiket desteği yanıt vermedi. Lütfen sunucuyu yeniden başlatın.', 'error');
+        UI.showToast(L('Sunucu etiket desteği yanıt vermedi. Lütfen sunucuyu yeniden başlatın.', "Tags could not be updated."), 'error');
         return;
       } else {
         task.tags = [];
@@ -1878,7 +1880,7 @@ const Pages = (() => {
       // Filtre aktifse ve görev artık filtreye uymuyorsa çerçeveyi yeniden çiz
       if (isTagFilterActive() && !taskMatchesTagFilter(task)) {
         renderBlockTasksForFrame(frame, block);
-        setSaveHint(frame, 'Etiket güncellendi ✔');
+        setSaveHint(frame, L('Etiket güncellendi ✔', "Tag updated ✔"));
         return;
       }
 
@@ -1928,13 +1930,13 @@ const Pages = (() => {
   function renderFormatPalette(container, task) {
     if (!container) return;
     container.innerHTML = `
-      <button class="fmt-btn" data-fmt="size" data-size="12" title="Küçük yazı">A₂</button>
-      <button class="fmt-btn" data-fmt="size" data-size="14" title="Normal yazı">A</button>
-      <button class="fmt-btn" data-fmt="size" data-size="18" title="Büyük yazı">A⁺</button>
-      <button class="fmt-btn" data-fmt="size" data-size="22" title="Çok büyük yazı">A⁺⁺</button>
+      <button class="fmt-btn" data-fmt="size" data-size="12" title="${L("Küçük yazı", "Small text")}">A₂</button>
+      <button class="fmt-btn" data-fmt="size" data-size="14" title="${L("Normal yazı", "Normal text")}">A</button>
+      <button class="fmt-btn" data-fmt="size" data-size="18" title="${L("Büyük yazı", "Large text")}">A⁺</button>
+      <button class="fmt-btn" data-fmt="size" data-size="22" title="${L("Çok büyük yazı", "Extra large text")}">A⁺⁺</button>
       <span class="fmt-sep"></span>
-      <button class="fmt-btn" data-fmt="bold" title="Kalın"><strong>B</strong></button>
-      <button class="fmt-btn" data-fmt="italic" title="İtalik"><em>I</em></button>
+      <button class="fmt-btn" data-fmt="bold" title="${L("Kalın", "Bold")}"><strong>B</strong></button>
+      <button class="fmt-btn" data-fmt="italic" title="${L("İtalik", "Italic")}"><em>I</em></button>
     `;
 
     applyTaskFormat(container.closest('.mini-task'), task);
@@ -1970,15 +1972,15 @@ const Pages = (() => {
   function renderBlockFormatPalette(container, block) {
     if (!container) return;
     container.innerHTML = `
-      <button class="fmt-btn" data-fmt="size" data-size="12" title="Küçük yazı">A₂</button>
-      <button class="fmt-btn" data-fmt="size" data-size="14" title="Normal yazı">A</button>
-      <button class="fmt-btn" data-fmt="size" data-size="18" title="Büyük yazı">A⁺</button>
-      <button class="fmt-btn" data-fmt="size" data-size="22" title="Çok büyük yazı">A⁺⁺</button>
+      <button class="fmt-btn" data-fmt="size" data-size="12" title="${L("Küçük yazı", "Small text")}">A₂</button>
+      <button class="fmt-btn" data-fmt="size" data-size="14" title="${L("Normal yazı", "Normal text")}">A</button>
+      <button class="fmt-btn" data-fmt="size" data-size="18" title="${L("Büyük yazı", "Large text")}">A⁺</button>
+      <button class="fmt-btn" data-fmt="size" data-size="22" title="${L("Çok büyük yazı", "Extra large text")}">A⁺⁺</button>
       <span class="fmt-sep"></span>
-      <button class="fmt-btn" data-fmt="bold" title="Kalın"><strong>B</strong></button>
-      <button class="fmt-btn" data-fmt="italic" title="İtalik"><em>I</em></button>
+      <button class="fmt-btn" data-fmt="bold" title="${L("Kalın", "Bold")}"><strong>B</strong></button>
+      <button class="fmt-btn" data-fmt="italic" title="${L("İtalik", "Italic")}"><em>I</em></button>
       <span class="fmt-sep"></span>
-      <button class="fmt-btn fmt-reset" data-fmt="reset" title="Bu çerçevenin biçimini sıfırla">↺ Sıfırla</button>
+      <button class="fmt-btn fmt-reset" data-fmt="reset" title="${L("Bu çerçevenin biçimini sıfırla", "Reset this frame's format")}">↺ ${L('Sıfırla', 'Reset')}</button>
     `;
 
     applyBlockFormat(container.closest('.block-frame'), block);
@@ -1987,21 +1989,43 @@ const Pages = (() => {
   // ==========================================
   // Sayfa Geneli Yazı Biçimi (tüm görevlere tek tıkla)
   // ==========================================
+  function renderFormatAll() {
+    if (!els.formatAllPalette) return;
+    els.formatAllPalette.innerHTML = `
+      <span class="fmt-label">${L('Tüm çerçevelere uygula:', 'Apply to all frames:')}</span>
+      <button class="fmt-btn" data-fmt="size" data-size="12" title="${L("Küçük yazı", "Small text")}">A₂</button>
+      <button class="fmt-btn" data-fmt="size" data-size="14" title="${L("Normal yazı", "Normal text")}">A</button>
+      <button class="fmt-btn" data-fmt="size" data-size="18" title="${L("Büyük yazı", "Large text")}">A⁺</button>
+      <button class="fmt-btn" data-fmt="size" data-size="22" title="${L("Çok büyük yazı", "Extra large text")}">A⁺⁺</button>
+      <span class="fmt-sep"></span>
+      <button class="fmt-btn" data-fmt="bold" title="${L("Tümünü kalın yap / kaldır", "Toggle bold for all")}"><strong>B</strong></button>
+      <button class="fmt-btn" data-fmt="italic" title="${L("Tümünü italik yap / kaldır", "Toggle italic for all")}"><em>I</em></button>
+      <span class="fmt-sep"></span>
+      <button class="fmt-btn fmt-reset" data-fmt="reset" title="${L("Tüm biçimleri kaldır (varsayılana dön)", "Remove all formatting")}">↺ ${L('Sıfırla', 'Reset')}</button>
+    `;
+  }
+
+  // Dil değişince bekleyen kayıtları yaz, sonra ekranı yeniden çiz
+  window.addEventListener('lang:change', async () => {
+    const waiting = Object.keys(pendingSaves).map(key => {
+      clearTimeout(saveTimers[key]);
+      const fn = pendingSaves[key];
+      delete pendingSaves[key];
+      return fn();
+    });
+    await Promise.all(waiting);
+    renderFormatAll();
+    syncSidebarUI();
+    if (!API.getToken()) return;
+    await loadPages();
+    await loadUserTags();
+    if (state.activeId) await selectPage(state.activeId);
+  });
+
   function setupFormatAll() {
     if (!els.formatAllBtn || !els.formatAllPalette) return;
 
-    els.formatAllPalette.innerHTML = `
-      <span class="fmt-label">Tüm çerçevelere uygula:</span>
-      <button class="fmt-btn" data-fmt="size" data-size="12" title="Küçük yazı">A₂</button>
-      <button class="fmt-btn" data-fmt="size" data-size="14" title="Normal yazı">A</button>
-      <button class="fmt-btn" data-fmt="size" data-size="18" title="Büyük yazı">A⁺</button>
-      <button class="fmt-btn" data-fmt="size" data-size="22" title="Çok büyük yazı">A⁺⁺</button>
-      <span class="fmt-sep"></span>
-      <button class="fmt-btn" data-fmt="bold" title="Tümünü kalın yap / kaldır"><strong>B</strong></button>
-      <button class="fmt-btn" data-fmt="italic" title="Tümünü italik yap / kaldır"><em>I</em></button>
-      <span class="fmt-sep"></span>
-      <button class="fmt-btn fmt-reset" data-fmt="reset" title="Tüm biçimleri kaldır (varsayılana dön)">↺ Sıfırla</button>
-    `;
+    renderFormatAll();
 
     els.formatAllBtn.addEventListener('click', () => {
       els.formatAllPalette.classList.toggle('hidden');
@@ -2024,7 +2048,7 @@ const Pages = (() => {
     });
 
     if (!tasks.length && !notes.length) {
-      UI.showToast('Bu sayfada görev veya not çerçevesi bulunmuyor.', 'info');
+      UI.showToast(L('Bu sayfada görev veya not çerçevesi bulunmuyor.', "This page has no tasks or note frames."), 'info');
       return;
     }
 
@@ -2034,7 +2058,7 @@ const Pages = (() => {
       if (fmt === 'reset') {
         await Promise.all(tasks.map(t => API.updateTask(t.id, { font_size: null, is_bold: 0, is_italic: 0 })));
         await Promise.all(notes.map(b => API.updateBlock(b.id, { font_size: null, is_bold: 0, is_italic: 0 })));
-        UI.showToast(`Sayfadaki ${count} öğenin biçimi sıfırlandı. ↺`, 'success');
+        UI.showToast(L(`Sayfadaki ${count} öğenin biçimi sıfırlandı. ↺`, `Formatting reset for ${P(count, 'item')}. ↺`), 'success');
       } else if (fmt === 'size') {
         const size = Number(sizeValue);
         // Tümü zaten bu boyuttaysa varsayılana dön
@@ -2043,7 +2067,7 @@ const Pages = (() => {
         const fs = allSame ? null : size;
         await Promise.all(tasks.map(t => API.updateTask(t.id, { font_size: fs })));
         await Promise.all(notes.map(b => API.updateBlock(b.id, { font_size: fs })));
-        UI.showToast(fs ? `Sayfadaki tüm yazılar ${fs}px yapıldı. 🅰` : 'Yazı boyutu varsayılana döndürüldü.', 'success');
+        UI.showToast(fs ? L(`Sayfadaki tüm yazılar ${fs}px yapıldı. 🅰`, `All text on this page set to ${fs}px. 🅰`) : L('Yazı boyutu varsayılana döndürüldü.', "Text size reset to default."), 'success');
       } else {
         const flag = fmt === 'bold' ? 'is_bold' : 'is_italic';
         const turnOn = [...tasks, ...notes].some(x => !x[flag]); // biri bile kapalıysa hepsini aç
@@ -2051,8 +2075,8 @@ const Pages = (() => {
         await Promise.all(notes.map(b => API.updateBlock(b.id, { [flag]: turnOn ? 1 : 0 })));
         UI.showToast(
           turnOn
-            ? `Sayfadaki tüm yazılar ${fmt === 'bold' ? 'kalın' : 'italik'} yapıldı. 🅰`
-            : `${fmt === 'bold' ? 'Kalın' : 'İtalik'} tüm yazılardan kaldırıldı.`,
+            ? L(`Sayfadaki tüm yazılar ${fmt === 'bold' ? 'kalın' : 'italik'} yapıldı. 🅰`, `All text on this page set to ${fmt === 'bold' ? 'bold' : 'italic'}. 🅰`)
+            : L(`${fmt === 'bold' ? 'Kalın' : 'İtalik'} tüm yazılardan kaldırıldı.`, `${fmt === 'bold' ? 'Bold' : 'Italic'} removed from all text.`),
           'success'
         );
       }
@@ -2427,7 +2451,7 @@ const Pages = (() => {
             order: sourceBlock.tasks.map(t => t.id)
           });
         }
-        setSaveHint(target.frame, isCrossFrame ? 'Listeye taşındı ✔' : 'Sıra kaydedildi ✔');
+        setSaveHint(target.frame, isCrossFrame ? L('Listeye taşındı ✔', "Moved to list ✔") : L('Sıra kaydedildi ✔', "Order saved ✔"));
       } catch (err) {
         // Hata olursa eski diziyi geri yükle
         sourceBlock.tasks = prevSourceTasks;
@@ -2553,13 +2577,13 @@ const Pages = (() => {
       const id = state.activeId;
       if (!id) return;
       if (els.headerActivePage) {
-        els.headerActivePage.textContent = value || 'Yeni Sayfa';
+        els.headerActivePage.textContent = value || L('Yeni Sayfa', "New Page");
       }
       debounce(`page_${id}`, async () => {
         try {
-          await API.updatePage(id, { title: value || 'Yeni Sayfa' });
+          await API.updatePage(id, { title: value || L('Yeni Sayfa', "New Page") });
           const page = state.pages.find(p => p.id == id);
-          if (page) page.title = value || 'Yeni Sayfa';
+          if (page) page.title = value || L('Yeni Sayfa', "New Page");
           renderTabs();
         } catch (err) {
           UI.showToast(err.message, 'error');
@@ -2603,7 +2627,7 @@ const Pages = (() => {
         }
 
         renderBlocks();
-        UI.showToast('Çerçeveler üst üste bindirmeden sıralandı. ⤢', 'success');
+        UI.showToast(L('Çerçeveler üst üste bindirmeden sıralandı. ⤢', "Frames arranged without overlap. ⤢"), 'success');
       } catch (err) {
         UI.showToast(err.message, 'error');
       }
@@ -2613,14 +2637,14 @@ const Pages = (() => {
     els.pageDeleteBtn.addEventListener('click', async () => {
       if (!state.activeId) return;
 
-      const pageTitle = (state.activePage && state.activePage.title) || els.pageTitleInput.value || 'Yeni Sayfa';
+      const pageTitle = (state.activePage && state.activePage.title) || els.pageTitleInput.value || L('Yeni Sayfa', "New Page");
       const frameCount = state.blocks.length;
       const confirmed = await UI.confirmAction({
-        title: 'Sayfayı Sil',
+        title: L('Sayfayı Sil', "Delete Page"),
         message: frameCount > 0
-          ? `"${pageTitle}" sayfasını ve içindeki ${frameCount} çerçeveyi silmek istediğinizden emin misiniz?`
-          : `"${pageTitle}" sayfasını silmek istediğinizden emin misiniz?`,
-        confirmText: 'Evet, Sayfayı Sil'
+          ? L(`"${pageTitle}" sayfasını ve içindeki ${frameCount} çerçeveyi silmek istediğinizden emin misiniz?`, `Delete page "${pageTitle}" and its ${P(frameCount, 'frame')}?`)
+          : L(`"${pageTitle}" sayfasını silmek istediğinizden emin misiniz?`, `Delete page "${pageTitle}"?`),
+        confirmText: L('Evet, Sayfayı Sil', "Yes, Delete Page")
       });
       if (!confirmed) return;
 
@@ -2631,15 +2655,15 @@ const Pages = (() => {
 
       try {
         await API.deletePage(state.activeId);
-        UI.showToast('Sayfa silindi.', 'info', {
+        UI.showToast(L('Sayfa silindi.', "Page deleted."), 'info', {
           action: {
-            label: '↩ Geri Al',
+            label: L('↩ Geri Al', "↩ Undo"),
             handler: async () => {
               try {
                 const res = await API.restorePage(pageData);
                 await start();
                 await selectPage(res.page.id);
-                UI.showToast('Sayfa geri alındı. ✔', 'success');
+                UI.showToast(L('Sayfa geri alındı. ✔', "Page restored. ✔"), 'success');
               } catch (err) {
                 UI.showToast(err.message, 'error');
               }
@@ -3097,7 +3121,7 @@ const Pages = (() => {
               is_bold: block.is_bold,
               is_italic: block.is_italic
             });
-            setSaveHint(frame, 'Biçim kaydedildi ✔');
+            setSaveHint(frame, L('Biçim kaydedildi ✔', "Format saved ✔"));
           } catch (err) {
             UI.showToast(err.message, 'error');
           }
@@ -3128,7 +3152,7 @@ const Pages = (() => {
             is_bold: task.is_bold,
             is_italic: task.is_italic
           });
-          setSaveHint(frame, 'Biçim kaydedildi ✔');
+          setSaveHint(frame, L('Biçim kaydedildi ✔', "Format saved ✔"));
         } catch (err) {
           UI.showToast(err.message, 'error');
         }
@@ -3163,7 +3187,7 @@ const Pages = (() => {
 
         try {
           await API.updateBlock(blockId, { color });
-          setSaveHint(frame, color ? 'Renk kaydedildi ✔' : 'Renk sıfırlandı ✔');
+          setSaveHint(frame, color ? L('Renk kaydedildi ✔', "Color saved ✔") : L('Renk sıfırlandı ✔', "Color reset ✔"));
         } catch (err) {
           UI.showToast(err.message, 'error');
         }
@@ -3179,15 +3203,15 @@ const Pages = (() => {
         const isNote = blockData && blockData.type === 'note';
         const frameLabel = (blockData && blockData.title && blockData.title.trim())
           ? `"${blockData.title.trim()}"`
-          : (isNote ? 'Bu not' : 'Bu görev listesi');
+          : (isNote ? L('Bu not', "This note") : L('Bu görev listesi', "This task list"));
         const taskCount = blockData && Array.isArray(blockData.tasks) ? blockData.tasks.length : 0;
 
         const confirmed = await UI.confirmAction({
-          title: isNote ? 'Not Çerçevesini Sil' : 'Görev Listesini Sil',
+          title: isNote ? L('Not Çerçevesini Sil', "Delete Note Frame") : L('Görev Listesini Sil', "Delete Task List"),
           message: !isNote && taskCount > 0
-            ? `${frameLabel} çerçevesini ve içindeki ${taskCount} görevi silmek istediğinizden emin misiniz?`
-            : `${frameLabel} çerçevesini silmek istediğinizden emin misiniz?`,
-          confirmText: 'Evet, Sil'
+            ? L(`${frameLabel} çerçevesini ve içindeki ${taskCount} görevi silmek istediğinizden emin misiniz?`, `Delete ${frameLabel} and its ${P(taskCount, 'task')}?`)
+            : L(`${frameLabel} çerçevesini silmek istediğinizden emin misiniz?`, `Delete ${frameLabel}?`),
+          confirmText: L('Evet, Sil', "Yes, Delete")
         });
         if (!confirmed) return;
 
@@ -3196,9 +3220,9 @@ const Pages = (() => {
           state.blocks = state.blocks.filter(b => b.id != blockId);
           renderTagFilterBar();
           renderBlocks();
-          UI.showToast('Çerçeve silindi.', 'info', {
+          UI.showToast(L('Çerçeve silindi.', "Frame deleted."), 'info', {
             action: {
-              label: '↩ Geri Al',
+              label: L('↩ Geri Al', "↩ Undo"),
               handler: async () => {
                 try {
                   await API.restoreBlock({
@@ -3218,7 +3242,7 @@ const Pages = (() => {
                     tasks: blockData.tasks || []
                   });
                   await start();
-                  UI.showToast('Çerçeve geri alındı. ✔', 'success');
+                  UI.showToast(L('Çerçeve geri alındı. ✔', "Frame restored. ✔"), 'success');
                 } catch (err) {
                   UI.showToast(err.message, 'error');
                 }
@@ -3237,9 +3261,9 @@ const Pages = (() => {
         try {
           const res = await API.toggleTask(row.dataset.id);
           if (res.task.is_completed) {
-            UI.showToast(`✔ Tamamlandı: ${UI.formatDate(res.task.completed_at)}`, 'success');
+            UI.showToast(`✔ ${L('Tamamlandı', 'Completed')}: ${UI.formatDate(res.task.completed_at)}`, 'success');
           } else {
-            UI.showToast('Görev tekrar aktife alındı.', 'info');
+            UI.showToast(L('Görev tekrar aktife alındı.', "Task is active again."), 'info');
           }
           await selectPage(state.activeId); // tamamlananlar alta insin
         } catch (err) {
@@ -3261,19 +3285,19 @@ const Pages = (() => {
         const rawTitle = (task && task.title ? task.title.trim() : '');
         const shortTitle = rawTitle.length > 60 ? `${rawTitle.slice(0, 60)}…` : rawTitle;
         const confirmed = await UI.confirmAction({
-          title: 'Görevi Sil',
+          title: L('Görevi Sil', "Delete Task"),
           message: shortTitle
-            ? `"${shortTitle}" görevini${children.length ? ` ve ${children.length} alt görevini` : ''} silmek istediğinizden emin misiniz?`
-            : `Bu görevi${children.length ? ` ve ${children.length} alt görevini` : ''} silmek istediğinizden emin misiniz?`,
-          confirmText: 'Evet, Sil'
+            ? L(`"${shortTitle}" görevini${children.length ? ` ve ${children.length} alt görevini` : ''} silmek istediğinizden emin misiniz?`, `Delete task "${shortTitle}"${children.length ? ` and ${P(children.length, 'subtask')}` : ''}?`)
+            : L(`Bu görevi${children.length ? ` ve ${children.length} alt görevini` : ''} silmek istediğinizden emin misiniz?`, `Delete this task${children.length ? ` and ${P(children.length, 'subtask')}` : ''}?`),
+          confirmText: L('Evet, Sil', "Yes, Delete")
         });
         if (!confirmed) return;
 
         try {
           await API.deleteTask(row.dataset.id);
-          UI.showToast(`Görev silindi.${children.length ? ` (${children.length} alt görevle)` : ''}`, 'info', {
+          UI.showToast(L(`Görev silindi.${children.length ? ` (${children.length} alt görevle)` : ''}`, `Task deleted.${children.length ? ` (with ${P(children.length, 'subtask')})` : ''}`), 'info', {
             action: task ? {
-              label: '↩ Geri Al',
+              label: L('↩ Geri Al', "↩ Undo"),
               handler: async () => {
                 try {
                   // Önce üst görevi oluştur, dönen yeni id'yi alt görevlere bağla
@@ -3320,7 +3344,7 @@ const Pages = (() => {
                   }
                   await loadUserTags();
                   await selectPage(state.activeId);
-                  UI.showToast('Görev geri alındı. ✔', 'success');
+                  UI.showToast(L('Görev geri alındı. ✔', "Task restored. ✔"), 'success');
                 } catch (err) {
                   UI.showToast(err.message, 'error');
                 }
@@ -3409,7 +3433,7 @@ const Pages = (() => {
     try {
       await API.updateTask(task.id, { parent_id: task.parent_id === undefined ? null : task.parent_id || null });
       renderBlockTasksForFrame(frame, block);
-      setSaveHint(frame, wasSub ? 'Alt görev yapıldı ↳' : 'Üst seviyeye alındı ✔');
+      setSaveHint(frame, wasSub ? L('Alt görev yapıldı ↳', "Made a subtask ↳") : L('Üst seviyeye alındı ✔', "Moved to top level ✔"));
 
       // Odak ve imleç yeni satıra taşınır (Tab'a basıp basmaya devam edilebilsin)
       const newRow = frame.querySelector(`.mini-task[data-id="${task.id}"]`);
@@ -3457,8 +3481,8 @@ const Pages = (() => {
     pending.className = 'mini-task subtask pending';
     pending.innerHTML = `
       <span class="pending-arrow">↳</span>
-      <textarea class="mini-task-input pending-input" rows="1" maxlength="2000" placeholder="Alt görev yaz, Enter'a basın (Esc: vazgeç)"></textarea>
-      <button type="button" class="mini-delete-btn" data-action="cancel-subtask" title="Vazgeç">×</button>
+      <textarea class="mini-task-input pending-input" rows="1" maxlength="2000" placeholder="${L("Alt görev yaz, Enter'a basın (Esc: vazgeç)", "Type a subtask, press Enter (Esc: cancel)")}"></textarea>
+      <button type="button" class="mini-delete-btn" data-action="cancel-subtask" title="${L("Vazgeç", "Cancel")}">×</button>
     `;
     anchor.insertAdjacentElement('afterend', pending);
 
@@ -3492,7 +3516,7 @@ const Pages = (() => {
         if (parsed.tags.length) await loadUserTags();
         renderTagFilterBar();
         renderBlockTasksForFrame(frame, block);
-        setSaveHint(frame, 'Alt görev eklendi ↳');
+        setSaveHint(frame, L('Alt görev eklendi ↳', "Subtask added ↳"));
       } catch (err) {
         UI.showToast(err.message, 'error');
       }
@@ -3541,9 +3565,9 @@ const Pages = (() => {
 
       if (hadTags) await loadUserTags();
       if (titles.length > 1) {
-        UI.showToast(`${titles.length} görev listeye eklendi! ✨`, 'success');
+        UI.showToast(L(`${titles.length} görev listeye eklendi! ✨`, `${P(titles.length, 'task')} added! ✨`), 'success');
       } else {
-        UI.showToast('Görev listeye eklendi! ✨', 'success');
+        UI.showToast(L('Görev listeye eklendi! ✨', "Task added! ✨"), 'success');
       }
       await selectPage(state.activeId); // sıralı liste için yeniden yükle
     } catch (err) {
@@ -3570,7 +3594,7 @@ const Pages = (() => {
     const frameCat = frame && frame.querySelector('.add-cat-select');
     const framePrio = frame && frame.querySelector('.add-prio-select');
 
-    if (modalTitleEl) modalTitleEl.textContent = 'Detaylı Görev Ekle';
+    if (modalTitleEl) modalTitleEl.textContent = L('Detaylı Görev Ekle', "Add Detailed Task");
     if (idInput) idInput.value = '';
     if (catSel && frameCat) catSel.value = frameCat.value || 'Genel';
     if (prioSel && framePrio) prioSel.value = framePrio.value || 'medium';
@@ -3582,7 +3606,7 @@ const Pages = (() => {
 
   async function addFrame(type) {
     if (!state.activeId) {
-      UI.showToast('Önce bir sayfa seçin veya oluşturun.', 'error');
+      UI.showToast(L('Önce bir sayfa seçin veya oluşturun.', "First select or create a page."), 'error');
       return;
     }
     try {
@@ -3593,6 +3617,7 @@ const Pages = (() => {
 
       // Yeni tuval yüksekliğini hesaplayıp render et
       const previousMin = els.blocksList.style.minHeight;
+      els.blocksList.querySelector('.blocks-empty')?.remove();
       els.blocksList.style.minHeight = `${pos.y + 340}px`;
       els.blocksList.appendChild(createBlockFrame(state.blocks[state.blocks.length - 1], state.blocks.length - 1));
       els.blocksList.style.minHeight = previousMin;

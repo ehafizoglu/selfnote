@@ -62,7 +62,7 @@ const UI = (() => {
     const date = new Date(isoString);
     if (isNaN(date.getTime())) return '';
 
-    return date.toLocaleString('tr-TR', {
+    return date.toLocaleString(LOC(), {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
@@ -81,20 +81,20 @@ const UI = (() => {
     const diffHour = Math.floor(diffMin / 60);
     const diffDay = Math.floor(diffHour / 24);
 
-    if (diffSec < 45) return 'Az önce';
-    if (diffMin < 60) return `${diffMin} dk önce`;
-    if (diffHour < 24) return `${diffHour} sa önce`;
-    if (diffDay === 1) return 'Dün';
-    if (diffDay < 7) return `${diffDay} gün önce`;
+    if (diffSec < 45) return L('Az önce', "Just now");
+    if (diffMin < 60) return L(`${diffMin} dk önce`, `${diffMin} min ago`);
+    if (diffHour < 24) return L(`${diffHour} sa önce`, `${diffHour} h ago`);
+    if (diffDay === 1) return L('Dün', "Yesterday");
+    if (diffDay < 7) return L(`${diffDay} gün önce`, `${diffDay} days ago`);
     return formatDate(isoString);
   }
 
   // Priority labels & classes
   const priorityConfig = {
-    low: { label: '🌱 Düşük', class: 'badge-priority-low' },
-    medium: { label: '⚡ Orta', class: 'badge-priority-medium' },
-    high: { label: '🔥 Yüksek', class: 'badge-priority-high' },
-    urgent: { label: '🚨 Acil', class: 'badge-priority-urgent' }
+    low: { label: L('🌱 Düşük', '🌱 Low'), class: 'badge-priority-low' },
+    medium: { label: L('⚡ Orta', '⚡ Medium'), class: 'badge-priority-medium' },
+    high: { label: L('🔥 Yüksek', '🔥 High'), class: 'badge-priority-high' },
+    urgent: { label: L('🚨 Acil', '🚨 Urgent'), class: 'badge-priority-urgent' }
   };
 
   // Render a single task card
@@ -115,7 +115,7 @@ const UI = (() => {
         isOverdue = true;
       }
       dueBadgeHtml = `
-        <span class="badge badge-due ${isOverdue ? 'overdue' : ''}" title="Bitiş Tarihi">
+        <span class="badge badge-due ${isOverdue ? 'overdue' : ''}" title="${L("Bitiş Tarihi", "Due date")}">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
           ${isOverdue ? '⚠️ Gecikti: ' : '📅 '}${formatDate(task.due_date)}
         </span>
@@ -128,9 +128,9 @@ const UI = (() => {
       const fullTime = formatDate(task.completed_at);
       const relativeTime = formatRelativeTime(task.completed_at);
       completedBadgeHtml = `
-        <span class="badge badge-completed-time" title="Tamamlanma Saati: ${fullTime}">
+        <span class="badge badge-completed-time" title="${L('Tamamlanma Saati', 'Completed')}: ${fullTime}">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
-          Bitiş: ${fullTime} (${relativeTime})
+          ${L('Bitiş', 'Done')}: ${fullTime} (${relativeTime})
         </span>
       `;
     }
@@ -139,7 +139,7 @@ const UI = (() => {
     const createdTimeText = formatRelativeTime(task.created_at);
 
     card.innerHTML = `
-      <button class="task-checkbox-btn" data-action="toggle" title="${task.is_completed ? 'Geri Al' : 'Tamamlandı Olarak İşaretle'}">
+      <button class="task-checkbox-btn" data-action="toggle" title="${task.is_completed ? L('Geri Al', "Undo") : L('Tamamlandı Olarak İşaretle', "Mark as completed")}">
         <div class="checkbox-circle">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
         </div>
@@ -162,22 +162,22 @@ const UI = (() => {
           ${dueBadgeHtml}
           ${completedBadgeHtml}
 
-          <span class="badge-created-time" title="Oluşturulma: ${formatDate(task.created_at)}">
+          <span class="badge-created-time" title="${L('Oluşturulma', 'Created')}: ${formatDate(task.created_at)}">
             📅 ${createdTimeText}
           </span>
         </div>
       </div>
 
       <div class="task-actions">
-        <button class="task-btn-action ${task.is_starred ? 'starred' : ''}" data-action="star" title="${task.is_starred ? 'Yıldızı Kaldır' : 'Yıldızla'}">
+        <button class="task-btn-action ${task.is_starred ? 'starred' : ''}" data-action="star" title="${task.is_starred ? L('Yıldızı Kaldır', "Unstar") : L('Yıldızla', "Star")}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${task.is_starred ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
         </button>
 
-        <button class="task-btn-action" data-action="edit" title="Düzenle">
+        <button class="task-btn-action" data-action="edit" title="${L("Düzenle", "Edit")}">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
         </button>
 
-        <button class="task-btn-action btn-delete" data-action="delete" title="Sil">
+        <button class="task-btn-action btn-delete" data-action="delete" title="${L("Sil", "Delete")}">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
         </button>
       </div>
@@ -198,10 +198,10 @@ const UI = (() => {
 
   // Modern "Emin misin?" onay popup'ı (Promise<boolean> döner)
   function confirmAction({
-    title = 'Silme Onayı',
-    message = 'Bu işlemi yapmak istediğinizden emin misiniz?',
-    confirmText = 'Evet, Sil',
-    cancelText = 'Vazgeç',
+    title = L('Silme Onayı', "Confirm Delete"),
+    message = L('Bu işlemi yapmak istediğinizden emin misiniz?', "Are you sure you want to do this?"),
+    confirmText = L('Evet, Sil', "Yes, Delete"),
+    cancelText = L('Vazgeç', "Cancel"),
     icon = '⚠️',
     danger = true
   } = {}) {

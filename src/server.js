@@ -53,6 +53,9 @@ app.use(express.static(path.join(__dirname, '..', 'public'), {
   }
 }));
 
+// Dil (EN varsayılan, TR seçilebilir)
+app.use(require('./middleware/lang'));
+
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/tasks', taskRoutes);

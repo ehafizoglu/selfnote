@@ -3469,3 +3469,25 @@ body.task-dragging * {
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
   will-change: transform;
 }
+
+/* Tamamlanma saati metni sıkıştırmasın: ayrı satıra insin */
+.mini-task.completed .mini-task-main { flex-wrap: wrap; }
+.mini-task.completed .mini-task-input { flex: 1 1 0; min-width: 120px; }
+.mini-task.completed .mini-task-time { order: 10; flex-basis: 100%; padding-left: 42px; }
+
+.lang-switch { display: inline-flex; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+.lang-btn { background: transparent; border: 0; color: var(--text-secondary); font: 700 12px var(--font-family); padding: 7px 9px; cursor: pointer; }
+.lang-btn.active { background: var(--primary); color: #fff; }
+@media (max-width: 640px) {
+  .app-header .header-actions, .app-header .header-left { gap: 4px; }
+  .app-header .brand-name, .app-header .brand .brand-icon { display: none; }
+}
+.auth-lang { display: flex; width: max-content; margin: 0 auto 14px; }
+@media (max-width: 640px) {
+  .app-header .user-profile, .app-header #logout-btn span { display: none; }
+  .app-header .header-search-wrap { min-width: 0; flex: 1 1 0; margin: 0 4px; overflow: hidden; }
+  .app-header .header-search-input { width: 100%; min-width: 0; padding-right: 8px; }
+  .app-header #logout-btn { padding: 7px 9px; }
+  .app-header .header-actions { margin-left: auto; }
+  .app-header .lang-btn { padding: 6px 7px; }
+}
