@@ -765,15 +765,32 @@ const Pages = (() => {
     return state.selectedTags.length > 0;
   }
 
+  function findTaskByIdInBlocks(taskId) {
+    if (!taskId) return null;
+    for (const b of state.blocks) {
+      if (b.type !== 'list') continue;
+      const found = (b.tasks || []).find(t => String(t.id) === String(taskId));
+      if (found) return found;
+    }
+    return null;
+  }
+
   function taskMatchesTagFilter(task) {
     if (!isTagFilterActive()) return true;
     // Varsayılan: filtrede yalnızca tamamlanmayan görevler gelsin; kullanıcı açarsa tamamlananlar da dahil olur
     if (!state.tagIncludeCompleted && task.is_completed) return false;
     const taskTagIds = new Set((task.tags || []).map(tg => Number(tg.id)));
+    // Alt görev, bağlı olduğu üst görevin etiketlerini de miras alır (üst görev eşleşince alt görevleri de gelir)
+    if (task.parent_id) {
+      const parent = findTaskByIdInBlocks(task.parent_id);
+      if (parent && Array.isArray(parent.tags)) {
+        parent.tags.forEach(tg => taskTagIds.add(Number(tg.id)));
+      }
+    }
     if (state.tagMode === 'OR') {
       return state.selectedTags.some(id => taskTagIds.has(Number(id)));
     }
-    // Varsayılan: AND (kesişim) — seçili TÜM etiketler görevde olmalı
+    // Varsayılan: AND (kesişim) — seçili TÜM etiketler görevde (veya üst görevinde) olmalı
     return state.selectedTags.every(id => taskTagIds.has(Number(id)));
   }
 
@@ -1912,8 +1929,9 @@ const Pages = (() => {
       await loadUserTags();
       renderTagFilterBar();
 
-      // Filtre aktifse ve görev artık filtreye uymuyorsa çerçeveyi yeniden çiz
-      if (isTagFilterActive() && !taskMatchesTagFilter(task)) {
+      // Filtre aktifse ve görev artık filtreye uymuyorsa (veya alt görevleri olan bir üst görevin etiketi değiştiyse) çerçeveyi yeniden çiz
+      const hasChildren = !task.parent_id && (block.tasks || []).some(t => String(t.parent_id) === String(task.id));
+      if (isTagFilterActive() && (!taskMatchesTagFilter(task) || hasChildren)) {
         renderBlockTasksForFrame(frame, block);
         setSaveHint(frame, L('Etiket güncellendi ✔', "Tag updated ✔"));
         return;
@@ -2201,8 +2219,9 @@ const Pages = (() => {
     let ctx = null;
 
     function clearDropIndicators() {
-      els.blocksList.querySelectorAll('.mini-task.drop-before, .mini-task.drop-after').forEach(el => {
-        el.classList.remove('drop-before', 'drop-after');
+      els.blocksList.querySelectorAll('.mini-task.drop-before, .mini-task.drop-after, .mini-task.drop-inside').forEach(el => {
+        el.classList.remove('drop-before', 'drop-after', 'drop-inside');
+        delete el.dataset.dropHint;
       });
       els.blocksList.querySelectorAll('.block-frame.task-drop-target').forEach(el => {
         el.classList.remove('task-drop-target');
@@ -2235,7 +2254,7 @@ const Pages = (() => {
       return matched;
     }
 
-    function findDropTarget(frame, clientX, clientY, movingIdSet, isCompletedGroup) {
+    function findDropTarget(frame, clientX, clientY, movingIdSet, isCompletedGroup, canNest = false) {
       const block = state.blocks.find(b => b.id == frame.dataset.id);
       if (!block) return null;
       const taskById = new Map((block.tasks || []).map(t => [String(t.id), t]));
@@ -2275,7 +2294,16 @@ const Pages = (() => {
 
       if (!bestRow) return null;
       const rect = bestRow.getBoundingClientRect();
-      const pos = clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+      let pos;
+      // Sürüklenen görevin kendi alt görevleri yoksa orta %50 bölgeye bırakıldığında ALT GÖREV olur
+      if (canNest && clientY >= rect.top && clientY <= rect.bottom) {
+        const relY = (clientY - rect.top) / Math.max(1, rect.height);
+        if (relY < 0.25) pos = 'before';
+        else if (relY > 0.75) pos = 'after';
+        else pos = 'inside';
+      } else {
+        pos = clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+      }
       return { frame, block, row: bestRow, taskId: String(bestRow.dataset.id), pos };
     }
 
@@ -2371,10 +2399,17 @@ const Pages = (() => {
         targetFrame.classList.add('task-drop-target');
       }
 
-      const target = findDropTarget(targetFrame, e.clientX, e.clientY, ctx.movingIdSet, ctx.task.is_completed);
+      const canNest = ctx.movingTasks.length === 1;
+      const target = findDropTarget(targetFrame, e.clientX, e.clientY, ctx.movingIdSet, ctx.task.is_completed, canNest);
       ctx.dropTarget = target;
+      if (ctx.ghost) ctx.ghost.classList.toggle('nesting', !!(target && target.pos === 'inside'));
       if (target && target.row) {
-        target.row.classList.add(target.pos === 'before' ? 'drop-before' : 'drop-after');
+        if (target.pos === 'inside') {
+          target.row.classList.add('drop-inside');
+          target.row.dataset.dropHint = L('↳ Alt görev yap', '↳ Make subtask');
+        } else {
+          target.row.classList.add(target.pos === 'before' ? 'drop-before' : 'drop-after');
+        }
       } else if (target && listEl) {
         listEl.classList.add('drop-into-empty');
       }
@@ -2403,14 +2438,21 @@ const Pages = (() => {
       sourceBlock.tasks = (sourceBlock.tasks || []).filter(t => !drag.movingIdSet.has(String(t.id)));
       const nextTargetList = isCrossFrame ? [...(targetBlock.tasks || [])] : [...sourceBlock.tasks];
 
-      // 2) Alt görev sürükleniyorsa yeni parent_id ilişkisini hedefe göre belirle
+      // 2) Hedef konuma göre parent_id ilişkisini belirle (üzerine bırakma = alt görev yap!)
+      const targetTaskObj = target.taskId
+        ? nextTargetList.find(t => String(t.id) === String(target.taskId))
+        : null;
       let nextParentId = origParentId;
       let parentChanged = false;
-      if (origParentId !== null) {
-        const targetTaskObj = target.taskId
-          ? nextTargetList.find(t => String(t.id) === String(target.taskId))
-          : null;
 
+      if (target.pos === 'inside' && targetTaskObj && drag.movingTasks.length === 1) {
+        // Başka bir görevin üzerine bırakıldı → onun (veya üst görevinin) ALT GÖREVİ yap
+        nextParentId = targetTaskObj.parent_id ? Number(targetTaskObj.parent_id) : Number(targetTaskObj.id);
+        if (nextParentId !== origParentId) {
+          draggedTask.parent_id = nextParentId;
+          parentChanged = true;
+        }
+      } else if (origParentId !== null) {
         if (targetTaskObj && targetTaskObj.parent_id) {
           // Başka bir alt görevin yanına bırakıldı → aynı üst görevin altına bağlan
           nextParentId = Number(targetTaskObj.parent_id);
@@ -2432,16 +2474,28 @@ const Pages = (() => {
       if (target.taskId) {
         const idx = nextTargetList.findIndex(t => String(t.id) === String(target.taskId));
         if (idx >= 0) {
-          insertIdx = target.pos === 'before' ? idx : idx + 1;
-          // Üst seviye bir görevi başka bir üst görevin ALTINA bırakırken, o üst görevin alt görevlerini bölme
-          if (target.pos === 'after' && !draggedTask.parent_id) {
-            const anchorTask = nextTargetList[idx];
-            if (anchorTask && !anchorTask.parent_id) {
-              while (
-                insertIdx < nextTargetList.length &&
-                String(nextTargetList[insertIdx].parent_id) === String(anchorTask.id)
-              ) {
-                insertIdx++;
+          if (target.pos === 'inside') {
+            // Hedef üst görevin (ve mevcut alt görevlerinin) hemen ardına ekle
+            insertIdx = idx + 1;
+            const groupParentId = nextParentId;
+            while (
+              insertIdx < nextTargetList.length &&
+              String(nextTargetList[insertIdx].parent_id) === String(groupParentId)
+            ) {
+              insertIdx++;
+            }
+          } else {
+            insertIdx = target.pos === 'before' ? idx : idx + 1;
+            // Üst seviye bir görevi başka bir üst görevin ALTINA bırakırken, o üst görevin alt görevlerini bölme
+            if (target.pos === 'after' && !draggedTask.parent_id) {
+              const anchorTask = nextTargetList[idx];
+              if (anchorTask && !anchorTask.parent_id) {
+                while (
+                  insertIdx < nextTargetList.length &&
+                  String(nextTargetList[insertIdx].parent_id) === String(anchorTask.id)
+                ) {
+                  insertIdx++;
+                }
               }
             }
           }
@@ -2486,7 +2540,12 @@ const Pages = (() => {
             order: sourceBlock.tasks.map(t => t.id)
           });
         }
-        setSaveHint(target.frame, isCrossFrame ? L('Listeye taşındı ✔', "Moved to list ✔") : L('Sıra kaydedildi ✔', "Order saved ✔"));
+        setSaveHint(
+          target.frame,
+          target.pos === 'inside'
+            ? L('Alt görev yapıldı ↳', 'Made a subtask ↳')
+            : (isCrossFrame ? L('Listeye taşındı ✔', "Moved to list ✔") : L('Sıra kaydedildi ✔', "Order saved ✔"))
+        );
       } catch (err) {
         // Hata olursa eski diziyi geri yükle
         sourceBlock.tasks = prevSourceTasks;
@@ -2801,6 +2860,8 @@ const Pages = (() => {
       if (e.target.classList.contains('mini-task-input')) {
         autoGrowTaskInput(e.target);
         const row = e.target.closest('.mini-task');
+        // Geçici alt görev yazma satırında (henüz DB kaydı yok) updateTask tetikleme!
+        if (!row || row.classList.contains('pending') || !row.dataset.id) return;
         const taskId = row.dataset.id;
         // Yazarken state'i ANINDA güncelle: kolon değişimi gibi yeniden çizimler
         // girilen son metni görmeli (istek henüz debounce'da bekliyor olabilir!)
@@ -2870,7 +2931,7 @@ const Pages = (() => {
       }
 
       // Görev metin kutusunda Enter yeni satır açmasın (uzun yazı kendiliğinden alta akar)
-      if (e.target.classList.contains('mini-task-input') && e.key === 'Enter') {
+      if (e.target.classList.contains('mini-task-input') && !e.target.classList.contains('pending-input') && e.key === 'Enter') {
         e.preventDefault();
         e.target.blur();
         return;
@@ -2878,7 +2939,7 @@ const Pages = (() => {
 
       // Tab → görevi üstündeki görevin altına al (↳ alt görev)
       // Shift+Tab → alt görevi üst seviyeye yükselt
-      if (e.target.classList.contains('mini-task-input') && e.key === 'Tab') {
+      if (e.target.classList.contains('mini-task-input') && !e.target.classList.contains('pending-input') && e.key === 'Tab') {
         e.preventDefault();
         indentTask(e.target.closest('.mini-task'), e.shiftKey);
         return;
@@ -3494,8 +3555,8 @@ const Pages = (() => {
     // Hedef kendisi bir alt görevse yeni alt görev onun ÜSTÜNE bağlanır (tek seviye)
     const parentRef = targetTask && targetTask.parent_id ? targetTask.parent_id : String(targetRow.dataset.id);
 
-    // Hedef alt görev ise gerçek üst görevin satırı: DOM'da bul (çok kolonda başka yerde olabilir)
-    const parentRow = frame.querySelector(`.mini-task[data-id="${parentRef}"]`);
+    // Hedef alt görev ise gerçek üst görevin satırı: DOM'da bul (filtrede gizliyse targetRow'a bağla)
+    const parentRow = frame.querySelector(`.mini-task[data-id="${parentRef}"]`) || targetRow;
     if (!parentRow) return;
 
     // Pending satırı üst görevin GRUBUNUN sonuna koyar (üst + alt görev zincirinin ardına)
