@@ -13,6 +13,7 @@
 const Pages = (() => {
   const ACTIVE_PAGE_KEY = 'selfnote_active_page';
   const TAG_MODE_KEY = 'selfnote_tag_mode';
+  const TAG_COMPLETED_KEY = 'selfnote_tag_include_completed';
   const SIDEBAR_MODE_KEY = 'selfnote_sidebar_mode';
 
   // Varsayılan grid yerleşimi (dinamik: ekran genişliğine göre hesaplanır)
@@ -28,6 +29,7 @@ const Pages = (() => {
     tags: [],
     selectedTags: [],
     tagMode: localStorage.getItem(TAG_MODE_KEY) === 'OR' ? 'OR' : 'AND',
+    tagIncludeCompleted: localStorage.getItem(TAG_COMPLETED_KEY) === '1',
     sidebarMode: ['pinned', 'auto', 'closed'].includes(savedSidebarMode) ? savedSidebarMode : 'pinned',
     sidebarOverlayOpen: false,
     pageSearch: '',
@@ -154,6 +156,7 @@ const Pages = (() => {
       tagFilterBar: document.getElementById('tag-filter-bar'),
       tagBarList: document.getElementById('tag-bar-list'),
       tagModeToggle: document.getElementById('tag-mode-toggle'),
+      tagIncludeCompletedBtn: document.getElementById('tag-include-completed-btn'),
       tagFilterSummary: document.getElementById('tag-filter-summary'),
       tagSplitBtn: document.getElementById('tag-split-btn'),
       tagFilterClear: document.getElementById('tag-filter-clear'),
@@ -764,6 +767,8 @@ const Pages = (() => {
 
   function taskMatchesTagFilter(task) {
     if (!isTagFilterActive()) return true;
+    // Varsayılan: filtrede yalnızca tamamlanmayan görevler gelsin; kullanıcı açarsa tamamlananlar da dahil olur
+    if (!state.tagIncludeCompleted && task.is_completed) return false;
     const taskTagIds = new Set((task.tags || []).map(tg => Number(tg.id)));
     if (state.tagMode === 'OR') {
       return state.selectedTags.some(id => taskTagIds.has(Number(id)));
@@ -983,6 +988,14 @@ const Pages = (() => {
         const btn = e.target.closest('.tag-mode-btn');
         if (!btn) return;
         setTagFilterMode(btn.dataset.mode);
+      });
+    }
+
+    if (els.tagIncludeCompletedBtn) {
+      els.tagIncludeCompletedBtn.addEventListener('click', () => {
+        state.tagIncludeCompleted = !state.tagIncludeCompleted;
+        localStorage.setItem(TAG_COMPLETED_KEY, state.tagIncludeCompleted ? '1' : '0');
+        applyTagFilterToView();
       });
     }
 
@@ -1288,7 +1301,7 @@ const Pages = (() => {
   function renderTagFilterBar() {
     if (!els.tagBarList) return;
 
-    // Aktif sayfadaki görevlerde geçen etiketleri ve görev sayılarını topla
+    // Aktif sayfadaki görevlerde geçen etiketleri ve TAMAMLANMAYAN görev sayılarını topla
     const pageTagMap = new Map();
     let totalTasks = 0;
     let matchedTasks = 0;
@@ -1296,15 +1309,23 @@ const Pages = (() => {
     for (const block of state.blocks) {
       if (block.type !== 'list') continue;
       for (const task of (block.tasks || [])) {
-        totalTasks++;
+        const isDone = !!task.is_completed;
+        if (state.tagIncludeCompleted || !isDone) totalTasks++;
         if (taskMatchesTagFilter(task)) matchedTasks++;
         for (const tg of (task.tags || [])) {
           const id = Number(tg.id);
           const entry = pageTagMap.get(id);
           if (entry) {
-            entry.count++;
+            if (isDone) entry.doneCount++;
+            else entry.activeCount++;
           } else {
-            pageTagMap.set(id, { id, name: tg.name, color: tg.color || '#6366f1', count: 1 });
+            pageTagMap.set(id, {
+              id,
+              name: tg.name,
+              color: tg.color || '#6366f1',
+              activeCount: isDone ? 0 : 1,
+              doneCount: isDone ? 1 : 0
+            });
           }
         }
       }
@@ -1315,7 +1336,7 @@ const Pages = (() => {
       if (!pageTagMap.has(selId)) {
         const known = state.tags.find(t => Number(t.id) === Number(selId));
         if (known) {
-          pageTagMap.set(selId, { id: selId, name: known.name, color: known.color || '#6366f1', count: 0 });
+          pageTagMap.set(selId, { id: selId, name: known.name, color: known.color || '#6366f1', activeCount: 0, doneCount: 0 });
         }
       }
     }
@@ -1342,25 +1363,35 @@ const Pages = (() => {
         pill.className = `tag-filter-pill ${isSelected ? 'selected' : ''}`;
         pill.dataset.tagId = tg.id;
         pill.style.setProperty('--tag-color', tg.color);
+        const countSummaryTr = tg.doneCount > 0
+          ? `${tg.activeCount} açık, ${tg.doneCount} tamamlandı`
+          : `${tg.activeCount} açık görev`;
+        const countSummaryEn = tg.doneCount > 0
+          ? `${tg.activeCount} open, ${tg.doneCount} completed`
+          : `${tg.activeCount} open ${tg.activeCount === 1 ? 'task' : 'tasks'}`;
         pill.title = isSelected
-          ? L(`#${tg.name} filtresini kaldır • Sürükleyerek sırayı değiştirebilirsin`, `Remove #${tg.name} filter • Drag to reorder`)
-          : L(`#${tg.name} etiketine göre filtrele (${tg.count} görev) • Sürükleyerek sırayı değiştirebilirsin`, `Filter by #${tg.name} (${P(tg.count, 'task')}) • Drag to reorder`);
+          ? L(`#${tg.name} filtresini kaldır (${countSummaryTr}) • Sürükleyerek sırayı değiştirebilirsin`, `Remove #${tg.name} filter (${countSummaryEn}) • Drag to reorder`)
+          : L(`#${tg.name} etiketine göre filtrele (${countSummaryTr}) • Sürükleyerek sırayı değiştirebilirsin`, `Filter by #${tg.name} (${countSummaryEn}) • Drag to reorder`);
         pill.innerHTML = `
           ${isSelected ? '<span class="tag-pill-check">✓</span>' : ''}
           <span class="tag-pill-hash">#</span><span class="tag-pill-name">${escAttr(tg.name)}</span>
-          <span class="tag-pill-count">${tg.count}</span>
+          <span class="tag-pill-count">${tg.activeCount}</span>
           <span class="tag-pill-edit" role="button" tabindex="0" data-tag-id="${tg.id}" title="${L("Etiketi düzenle (isim / renk / sil)", "Edit tag (name / color / delete)")}">✎</span>
         `;
         els.tagBarList.appendChild(pill);
       });
     }
 
-    // VE / VEYA mod butonlarını güncelle
+    // VE / VEYA + Tamamlananlar butonlarını güncelle
     if (els.tagModeToggle) {
       els.tagModeToggle.querySelectorAll('.tag-mode-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.mode === state.tagMode);
       });
       els.tagModeToggle.classList.toggle('is-active-filter', state.selectedTags.length > 1);
+    }
+    if (els.tagIncludeCompletedBtn) {
+      els.tagIncludeCompletedBtn.classList.toggle('active', state.tagIncludeCompleted);
+      els.tagIncludeCompletedBtn.setAttribute('aria-pressed', String(state.tagIncludeCompleted));
     }
 
     // Filtre özeti & temizle butonu

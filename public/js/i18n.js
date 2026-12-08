@@ -25,6 +25,8 @@ const I18N = (() => {
   "🏷️ Etiketler:": "🏷️ Tags:",
   "VE (Kesişim)": "AND (all)",
   "VEYA (Birleşim)": "OR (any)",
+  "✓ Tamamlananlar": "✓ Completed",
+  "Filtrede tamamlanan görevleri de dahil et": "Also include completed tasks in filter",
   "✂️ Ayrı Görev Listesi Oluştur": "✂️ Split into New List",
   "✕ Temizle": "✕ Clear",
   "📝 Not Çerçevesi Ekle": "📝 Add Note Frame",

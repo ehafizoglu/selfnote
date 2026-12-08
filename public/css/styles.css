@@ -2062,6 +2062,36 @@ textarea:focus {
   box-shadow: 0 2px 6px rgba(99, 102, 241, 0.35);
 }
 
+.tag-mode-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-color);
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+
+.tag-completed-btn {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.tag-completed-btn:hover {
+  color: var(--text-primary);
+}
+.tag-completed-btn.active {
+  background: var(--success);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(16, 185, 129, 0.35);
+}
+
 .tag-filter-summary {
   font-size: 0.78rem;
   font-weight: 600;
