@@ -1,115 +1,148 @@
 # SelfNote 📝✨
 
-Modern, güvenli, her cihazdan erişilebilir ve tamamlanma saati takipli kişisel not ve görev yönetim web uygulaması.
+**Self-hosted, free-canvas personal workspace for notes, task lists, smart multi-tag filtering, and completion-time tracking.**
+
+🌐 **Language / Dil:** [🇬🇧 English](#-english) · [🇹🇷 Türkçe](#-türkçe)
 
 ---
 
-## 🌟 Öne Çıkan Özellikler
+<a id="-english"></a>
+## 🇬🇧 English
 
-1. **İnternet ve Mobil Uyumlu (Responsive & PWA)**:
-   - Masaüstü, tablet ve cep telefonlarından kusursuz görünüm.
-   - PWA (Progressive Web App) desteği ile telefonunuza uygulama gibi ("Ana Ekrana Ekle") kurulabilir.
-2. **Kullanıcı Adı ve Şifre ile Güvenli Giriş**:
-   - bcrypt ile 10 katmanlı şifreleme ve JWT tabanlı oturum mimarisi.
-   - Her kullanıcının notları ve görevleri sadece kendine özeldir ve izoledir.
-3. **Görev & Not Yönetimi (Task List)**:
-   - Görev başlığı, detaylı notlar, kategoriler (İş, Kişisel, Çalışma vb.) ve öncelik seviyeleri (Acil, Yüksek, Orta, Düşük).
-   - Hatırlatıcı / Bitiş tarihi desteği ve gecikmiş görev uyarıları.
-4. **Sayfalar & Çerçeveler (Notion + masaüstü tarzı!)**:
-   - Birden fazla **Sayfa** oluşturun; her sayfa bağımsız kullanılabilir.
-   - Sayfa içine **Çerçeve (blok)** ekleyin: `📝 Not Çerçevesi` (otomatik kaydeden serbest metin) veya `☑️ Görev Listesi Çerçevesi` (sıralı mini görev listesi).
-   - Çerçeveleri **başlıklarından tutup Windows masaüstü ikonları gibi sayfada istediğiniz yere sürükleyin** (konumunuz kaydedilir, sayfa yenilendiğinde aynen kalır).
-   - "⤢ Otomatik Diz" butonu çerçeveleri grid düzenine toplar.
-   - Görev listesi çerçevelerindeki görevler de tık atıldığında **tamamlanma saatini** kaydeder.
-4. **Tik Atma & Tamamlanma Saati Takibi (Önemli İstek!)**:
-   - Görev tamamlandığında daireye tıklayarak tik atılır.
-   - Tik atıldığı an **tam tarih ve saat** (örn: `Bitiş: 15 Eki 2026, 16:45 (2 dk önce)`) kaydedilir ve görev kartında yeşil rozetle görüntülenir.
-   - İstenildiğinde tik kaldırılarak görev tekrar aktif yapılabilir.
-5. **Gelişmiş Filtreleme ve Arama**:
-   - Tümü, Aktif Yapılacaklar, Tamamlananlar ve ⭐ Yıldızlı görev sekmeleri.
-   - Anlık canlı arama ve akıllı sıralama (En yeni, En eski, Bitiş zamanına göre, Önceliğe göre).
-6. **İstatistikler ve İlerleme**:
-   - Toplam, bekleyen ve tamamlanan görev sayaçları ile canlı tamamlama oranı (% progress bar).
-7. **Karanlık / Aydınlık Tema**:
-   - Göz yormayan modern karanlık tema veya aydınlık mod arasında tek tıkla geçiş.
-8. **Tek Tıkla Veri Yedekleme**:
-   - Tüm notlarınızı ve kategorilerinizi JSON formatında bilgisayarınıza yedekleyebilirsiniz.
+**SelfNote** is a fast, lightweight, self-hosted web application built with **Node.js 22**, **Express**, **SQLite (`node:sqlite`)**, and modern **HTML5/CSS/JS**. Organize your work across free-canvas pages, draggable & resizable note/task frames, smart tag filters, and completion timestamps — accessible anywhere on desktop and mobile (PWA-ready).
 
----
+### 🌟 Key Features
 
-## 🚀 Hızlı Başlangıç
+- **Free-Canvas Pages & Frames:**
+  - Create multiple **Pages** managed from a collapsible left sidebar with 3 display modes (*Always Open*, *Open on Hover*, *Keep Closed*).
+  - Add **Note Frames** (auto-saving rich text with size/bold/italic formatting) and **Task List Frames** (1–3 columns, custom border colors, drag & resize from any edge/corner, plus 1-click **Auto Arrange**).
+- **Tasks, Subtasks & Completion Timestamps:**
+  - Quick-add tasks right at the top of any list (supports multi-line / comma paste and inline `#tag` parsing); newly added tasks appear right at the top.
+  - 1-level **Subtasks** (`↳` or `Tab` / `Shift+Tab`) with drag-and-drop reordering (`⋮⋮`) within lists and across list frames.
+  - Ticking a task records its **exact completion date & time** (e.g. `✔ 8 Dec 2026, 08:30 (2m ago)`).
+  - Confirmation popup before deleting pages, frames, tasks, or tags — plus Undo toasts.
+- **Smart Multi-Tag System:**
+  - Attach one or multiple tags to any task via `🏷️` or inline `#tag`.
+  - Top **Tag Filter Bar** shows open (uncompleted) task counts per tag, supports **multi-select** with **AND (Intersection)** / **OR (Union)** logic, and a **`✓ Completed`** toggle (uncompleted tasks only by default).
+  - **Drag & drop** tags in the bar to prioritize your most important tags; edit tag names/colors globally across all tasks.
+  - **Split into New List (`✂️`):** Detach tag-filtered tasks from their current list(s) into a brand-new Task List frame in one click (with Undo).
+- **Page-Wide & Per-Frame Search:**
+  - Header search (`Ctrl+K`) searches notes, tasks, and tags across the active page; per-frame search (`🔍`) filters a single list or steps through matches inside a note frame.
+- **Bilingual UI, Themes & Backup:**
+  - Instant **EN / TR** language switch and **Dark / Light** theme toggle.
+  - 1-click **JSON Backup Export (`⬇`) & Import (`⬆`)** with *Merge* and *Full Restore* modes.
+- **Zero External Database Required:**
+  - Uses Node.js 22's built-in **SQLite** in WAL mode (`./data/selfnote.db`), with **bcrypt** password hashing and **JWT** authentication.
 
-### Yöntem 1: Çift Tıklayarak Başlatma (Windows)
-Klasör içindeki **`start.bat`** dosyasına çift tıklayın:
-- Gerekli paketleri kontrol eder.
-- Sunucuyu başlatır ve tarayıcınızı otomatik açar (`http://localhost:3000`).
+### 🚀 Quick Start
 
----
+#### Requirements
+- **Node.js 22.12+**
 
-### Yöntem 2: Komut Satırından Başlatma
+#### Run Locally
 ```bash
+git clone https://github.com/ehafizoglu/selfnote.git
+cd selfnote
 npm install
 npm start
 ```
-Tarayıcınızda açın: **`http://localhost:3000`**
+Open **`http://localhost:3000`** in your browser. *(On Windows, you can also double-click `start.bat`.)*
 
----
-
-## 🌐 İnternet Üzerinden "Her Daim" Nasıl Erişilir?
-
-Uygulamanıza dışarıdan (iş yerinden, sokaktan, mobil veri ile telefonunuzdan) erişmek için 3 pratik seçenek mevcuttur:
-
-### Seçenek A: Tek Tıkla Canlı İnternet Linki (start-tunnel.bat)
-Bilgisayarınız açıkken dışarıdan hemen erişmek için:
-1. Klasördeki **`start-tunnel.bat`** dosyasına çift tıklayın.
-2. Ekranda size özel güvenli bir HTTPS internet linki oluşturulacaktır (Örn: `https://xxxx.loca.lt`).
-3. Bu linki telefonunuzun tarayıcısına yazarak dilediğiniz yerden notlarınıza ulaşabilirsiniz!
-
-### Seçenek B: Ev / Ofis Wi-Fi Ağı Üzerinden Telefonda Açma
-Bilgisayarınız ve telefonunuz aynı Wi-Fi ağına bağlıyken:
-- Sunucu açıldığında konsolda yazan yerel IP adresini (Örn: `http://192.168.1.50:3000`) telefonunuzun tarayıcısına yazarak doğrudan bağlanabilirsiniz.
-
-### Seçenek C: 7/24 Ücretsiz Bulutta Barındırma (Render / Railway / Fly.io)
-Bilgisayarınızı açık tutmak istemiyorsanız projeyi ücretsiz olarak buluta yükleyebilirsiniz:
-1. Projeyi bir GitHub reponuza yükleyin.
-2. [Render.com](https://render.com) veya [Railway.app](https://railway.app) üzerinde ücretsiz hesap açın.
-3. "New Web Service" seçip reponuzu bağlayın.
-4. Start Command olarak `npm start` belirtin. Size ömür boyu aktif `https://projeniz.onrender.com` şeklinde ücretsiz bir web sitesi adresi verilecektir!
-
----
-
-## 📁 Proje Dizin Yapısı
-
+#### Deploy on a Linux VPS (Ubuntu / Debian)
+```bash
+git clone https://github.com/ehafizoglu/selfnote.git /opt/selfnote
+cd /opt/selfnote
+sudo bash deploy/install.sh
 ```
+The installer sets up Node.js 22, generates a secure `.env`, installs production dependencies, and enables a `systemd` service (`selfnote`). See [`deploy/SETUP.md`](deploy/SETUP.md) for Nginx + HTTPS (Let's Encrypt) and Docker instructions.
+
+#### Update a Running VPS
+```bash
+cd /opt/selfnote && git pull && npm install --omit=dev && sudo systemctl restart selfnote
+```
+
+---
+
+<a id="-türkçe"></a>
+## 🇹🇷 Türkçe
+
+**SelfNote**; **Node.js 22**, **Express**, **SQLite (`node:sqlite`)** ve modern **HTML5/CSS/JS** ile geliştirilmiş, kendi sunucunuzda barındırabileceğiniz hızlı ve güvenli kişisel not & görev yönetim çalışma alanıdır.
+
+### 🌟 Öne Çıkan Özellikler
+
+- **Serbest Tuval Sayfalar & Çerçeveler:**
+  - Birden fazla **Sayfa** oluşturup açılır-kapanır sol menüden yönetin (*Her Zaman Açık*, *İstediğimde Aç*, *Kapalı Kalsın* radio modları).
+  - Üst çubuktaki ikonlu **Not Ekle** ve **Liste Ekle** butonlarıyla otomatik kaydeden **Not Çerçeveleri** veya 1–3 kolonlu **Görev Listesi Çerçeveleri** ekleyin; istediğiniz yere sürükleyip boyutlandırın, renk ve yazı biçimi verin, **Otomatik Diz** ile toparlayın.
+- **Görevler, Alt Görevler & Tamamlanma Saati:**
+  - Listenin en üstündeki alandan hızlıca görev ekleyin (yeni görevler en üste gelir; çok satırlı yapıştırma ve `#etiket` yazımını destekler).
+  - Tek seviye **Alt Görev** (`↳` veya `Tab` / `Shift+Tab`) ve sürükle-bırak (`⋮⋮`) ile liste içi / listeler arası görev sıralama.
+  - Göreve tik attığınız an **tamamlanma tarih ve saati** kaydedilir ve rozet olarak görünür.
+  - Sayfa, çerçeve, görev ve etiket silmeden önce **"Emin misiniz?" onay penceresi** ve ardından **Geri Al** bildirimi.
+- **Akıllı Çoklu Etiket Sistemi:**
+  - Her göreve `🏷️` ile veya `#etiket` yazarak birden fazla etiket atayın.
+  - Üstteki **Etiket Filtre Barı** her etiket için yalnızca açık (tamamlanmayan) görev sayısını gösterir; **VE (Kesişim)** / **VEYA (Birleşim)** ve **`✓ Tamamlananlar`** seçeneği ile esnek filtreleme sunar.
+  - Etiketleri sürükle-bırak ile önceliğinize göre sıralayın; adını veya rengini düzenlediğinizde tüm görevler anında güncellenir.
+  - **Ayrı Görev Listesi Oluştur (`✂️`):** Etiketle filtrelenen görevleri tek tıkla mevcut listelerinden koparıp yeni bir görev listesi çerçevesine taşıyın (Geri Al destekli).
+- **Genel Sayfa & Çerçeve İçi Arama:**
+  - Üst çubuktan (`Ctrl+K`) aktif sayfadaki tüm not, görev ve etiketlerde; çerçeve içindeki `🔍` ile yalnızca o listede veya not içinde eşleşmeler arasında gezerek arayın.
+- **EN/TR Dil, Tema & Yedekleme:**
+  - Anlık **EN / TR** dil değişimi ve **Karanlık / Aydınlık** tema desteği.
+  - Tek tıkla **JSON Yedek İndir (`⬇`)** ve önizlemeli **Yedek İçe Aktar (`⬆`)** (*Birleştir* veya *Tam Geri Yükle*).
+- **Harici Veritabanı Gerektirmez:**
+  - Node.js 22 dahili **SQLite** (WAL modu, `./data/selfnote.db`), **bcrypt** şifreleme ve **JWT** oturum güvenliği.
+
+### 🚀 Hızlı Başlangıç
+
+#### Yerel Çalıştırma (Node.js 22.12+)
+```bash
+git clone https://github.com/ehafizoglu/selfnote.git
+cd selfnote
+npm install
+npm start
+```
+Tarayıcıda **`http://localhost:3000`** adresini açın *(Windows'ta `start.bat` dosyasına çift tıklayabilirsiniz)*.
+
+#### Linux VPS Kurulumu (Ubuntu / Debian)
+```bash
+git clone https://github.com/ehafizoglu/selfnote.git /opt/selfnote
+cd /opt/selfnote
+sudo bash deploy/install.sh
+```
+Nginx + SSL (Let's Encrypt) ve detaylı kurulum adımları için [`deploy/SETUP.md`](deploy/SETUP.md) dosyasına bakın.
+
+---
+
+## 📁 Project Structure / Proje Yapısı
+
+```text
 SelfNote/
 ├── src/
-│   ├── server.js          # Express sunucusu & rota yapılandırması
-│   ├── db.js              # SQLite veritabanı & tablolar
+│   ├── server.js              # Express server, security headers, dynamic sitemap
+│   ├── db.js                  # SQLite (node:sqlite) schema & auto-migrations
 │   ├── middleware/
-│   │   └── auth.js        # JWT kimlik doğrulama katmanı
+│   │   ├── auth.js            # JWT authentication middleware
+│   │   └── lang.js            # EN/TR API message localization
+│   ├── utils/
+│   │   └── tags.js            # Shared tag normalization & sync helpers
 │   └── routes/
-│       ├── authRoutes.js  # Giriş, kayıt ve profil API'leri
-│       ├── taskRoutes.js  # Görev CRUD, tik atma ve tamamlama saati API'leri
-│       └── pageRoutes.js  # Sayfa & çerçeve API'leri (not / görev listesi blokları, serbest konum)
+│       ├── authRoutes.js      # Register, login, profile, password endpoints
+│       ├── taskRoutes.js      # Task CRUD, reorder, export & import backup
+│       ├── tagRoutes.js       # Tag CRUD & drag-drop reordering
+│       └── pageRoutes.js      # Pages, frames, split-tasks, undo restore
 ├── public/
-│   ├── index.html         # Modern HTML5 tek sayfa arayüz
-│   ├── css/
-│   │   └── styles.css     # Responsive modern CSS ve karanlık/aydınlık tema
-│   ├── js/
-│   │   ├── api.js         # API istemcisi ve token yönetimi
-│   │   ├── ui.js          # Görev kartları, saat biçimlendirme ve bildirimler
-│   │   ├── pages.js       # Sayfalar & çerçeveler (not / görev listesi blokları)
-│   │   └── app.js         # Uygulama kontrolleri ve olay dinleyicileri
-│   └── manifest.json      # Telefonlara uygulama olarak kurulabilirlik (PWA)
-├── start.bat              # Windows yerel başlatıcı
-├── start-tunnel.bat       # Dış internet tüneli başlatıcı
-├── Dockerfile             # Bulut ve konteyner dağıtım yapılandırması
-└── package.json           # Bağımlılıklar ve npm scriptleri
+│   ├── index.html             # Responsive HTML5 SPA + SEO/Schema.org metadata
+│   ├── css/styles.css         # Dark/Light theme & free-canvas styles
+│   ├── js/                    # i18n.js, api.js, ui.js, pages.js, app.js
+│   ├── manifest.json          # PWA manifest
+│   └── robots.txt             # Search engine & crawler rules
+├── deploy/
+│   ├── install.sh             # One-shot Ubuntu/Debian systemd installer
+│   └── SETUP.md               # VPS, Nginx & SSL deployment guide
+├── Dockerfile                 # Container deployment
+└── package.json
 ```
 
----
-
-## 🔒 Güvenlik Notları
-- Şifreler düz metin olarak asla tutulmaz; **bcrypt** algoritmasıyla hash'lenir.
-- Oturumlar **JWT (JSON Web Token)** ile güven altına alınmıştır.
-- Veritabanı dosyanız `./data/selfnote.db` altında güvenle saklanır.
+## 🔒 Security / Güvenlik
+- Passwords are hashed with **bcrypt** (never stored in plain text).
+- Sessions are secured with **JWT (JSON Web Tokens)**.
+- All personal data stays in `./data/selfnote.db` (excluded from Git via `.gitignore`).
