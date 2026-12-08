@@ -143,6 +143,13 @@ SelfNote/
 ```
 
 ## 🔒 Security / Güvenlik
+
+**EN**
 - Passwords are hashed with **bcrypt** (never stored in plain text).
 - Sessions are secured with **JWT (JSON Web Tokens)**.
 - All personal data stays in `./data/selfnote.db` (excluded from Git via `.gitignore`).
+
+**TR**
+- Şifreler **bcrypt** ile şifrelenir (asla düz metin olarak saklanmaz).
+- Oturumlar **JWT (JSON Web Token)** ile korunur.
+- Tüm kişisel verileriniz `./data/selfnote.db` dosyasında tutulur (`.gitignore` ile Git'ten hariç tutulmuştur).
