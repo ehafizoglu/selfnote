@@ -167,6 +167,7 @@ const Pages = (() => {
       cancelTagEditModal: document.getElementById('cancel-tag-edit-modal'),
       deleteTagBtn: document.getElementById('delete-tag-btn'),
       blocksList: document.getElementById('blocks-list'),
+      headerAddFrames: document.getElementById('header-add-frames'),
       addNoteFrameBtn: document.getElementById('add-note-frame-btn'),
       addListFrameBtn: document.getElementById('add-list-frame-btn')
     };
@@ -263,6 +264,7 @@ const Pages = (() => {
       els.headerActivePage.textContent = '';
       els.headerActivePage.classList.add('hidden');
     }
+    if (els.headerAddFrames) els.headerAddFrames.classList.add('hidden');
     closeSidebarOverlay();
     els.pageEditor.classList.add('hidden');
     els.pagesEmpty.classList.add('hidden');
@@ -507,6 +509,7 @@ const Pages = (() => {
       els.headerActivePage.textContent = '';
       els.headerActivePage.classList.add('hidden');
     }
+    if (els.headerAddFrames) els.headerAddFrames.classList.add('hidden');
   }
 
   // ==========================================
@@ -1433,6 +1436,7 @@ const Pages = (() => {
       els.headerActivePage.textContent = title || L('Adsız Sayfa', "Untitled Page");
       els.headerActivePage.classList.remove('hidden');
     }
+    if (els.headerAddFrames) els.headerAddFrames.classList.remove('hidden');
     renderTagFilterBar();
     updateGlobalSearchCounter();
     renderBlocks();
@@ -1446,7 +1450,7 @@ const Pages = (() => {
     if (state.blocks.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'blocks-empty';
-      empty.innerHTML = L('<p>Henüz çerçeve yok.</p><p>Aşağıdaki butonlardan <strong>Not Çerçevesi</strong> veya <strong>Görev Listesi Çerçevesi</strong> ekleyin, sonra istediğiniz yere sürükleyin.</p>', '<p>No frames yet.</p><p>Add a <strong>Note Frame</strong> or <strong>Task List Frame</strong> with the buttons below, then drag it anywhere.</p>');
+      empty.innerHTML = L('<p>Henüz çerçeve yok.</p><p>Üstteki <strong>Not Ekle</strong> veya <strong>Liste Ekle</strong> butonlarından yeni çerçeve ekleyin, sonra istediğiniz yere sürükleyin.</p>', '<p>No frames yet.</p><p>Add a <strong>Note</strong> or <strong>Task List</strong> using the buttons in the top bar, then drag it anywhere.</p>');
       els.blocksList.appendChild(empty);
       return;
     }
@@ -3551,17 +3555,18 @@ const Pages = (() => {
 
     try {
       let hadTags = false;
-      await Promise.all(titles.map(rawTitle => {
-        const parsed = extractInlineTags(rawTitle);
+      // Sondan başa ekleyerek çoklu yapıştırmada da üstte orijinal sırasını (A, B, C) koru
+      for (let i = titles.length - 1; i >= 0; i--) {
+        const parsed = extractInlineTags(titles[i]);
         if (parsed.tags.length) hadTags = true;
-        return API.createTask({
+        await API.createTask({
           title: parsed.title,
           block_id: frame.dataset.id,
           category,
           priority,
           tags: parsed.tags
         });
-      }));
+      }
 
       if (hadTags) await loadUserTags();
       if (titles.length > 1) {

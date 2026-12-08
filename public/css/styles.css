@@ -3470,6 +3470,82 @@ body.task-dragging * {
   will-change: transform;
 }
 
+/* ==========================================
+   ÜST BAR ÇERÇEVE EKLEME BUTONLARI (Not / Liste)
+   ========================================== */
+.header-add-frames {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.header-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: var(--transition);
+  border: 1px solid transparent;
+}
+
+.header-add-btn.note-add {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #f59e0b;
+}
+.header-add-btn.note-add:hover {
+  background: #f59e0b;
+  border-color: #f59e0b;
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(245, 158, 11, 0.32);
+}
+
+.header-add-btn.list-add {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #10b981;
+}
+.header-add-btn.list-add:hover {
+  background: #10b981;
+  border-color: #10b981;
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.32);
+}
+
+[data-theme="light"] .header-add-btn.note-add {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+}
+[data-theme="light"] .header-add-btn.note-add:hover {
+  color: #ffffff;
+  background: #d97706;
+}
+[data-theme="light"] .header-add-btn.list-add {
+  color: #047857;
+  background: rgba(16, 185, 129, 0.12);
+}
+[data-theme="light"] .header-add-btn.list-add:hover {
+  color: #ffffff;
+  background: #059669;
+}
+
+@media (max-width: 1024px) {
+  .header-add-btn {
+    padding: 7px 9px;
+  }
+  .header-add-btn span {
+    display: none;
+  }
+}
+
 /* Tamamlanma saati metni sıkıştırmasın: ayrı satıra insin */
 .mini-task.completed .mini-task-main { flex-wrap: wrap; }
 .mini-task.completed .mini-task-input { flex: 1 1 0; min-width: 120px; }

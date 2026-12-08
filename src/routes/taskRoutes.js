@@ -337,11 +337,27 @@ router.post('/', (req, res) => {
     let posVal;
     if (position !== undefined && position !== null && Number.isFinite(Number(position))) {
       posVal = Math.round(Number(position));
+    } else if (parentRef !== null) {
+      // Alt görevler üst görevlerinin altına sırayla eklenir
+      const posRow = queryOne(
+        'SELECT COALESCE(MAX(position), -1) + 1 AS next FROM tasks WHERE parent_id = ? AND user_id = ?',
+        parentRef,
+        userId
+      );
+      posVal = posRow ? Number(posRow.next) : 0;
     } else if (blockRef !== null) {
-      const posRow = queryOne('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM tasks WHERE block_id = ? AND user_id = ?', blockRef, userId);
+      // Yeni görev/not eklenince listenin EN ÜSTÜNE gelir
+      const posRow = queryOne(
+        'SELECT COALESCE(MIN(position), 1) - 1 AS next FROM tasks WHERE block_id = ? AND user_id = ?',
+        blockRef,
+        userId
+      );
       posVal = posRow ? Number(posRow.next) : 0;
     } else {
-      const posRow = queryOne('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM tasks WHERE block_id IS NULL AND user_id = ?', userId);
+      const posRow = queryOne(
+        'SELECT COALESCE(MIN(position), 1) - 1 AS next FROM tasks WHERE block_id IS NULL AND user_id = ?',
+        userId
+      );
       posVal = posRow ? Number(posRow.next) : 0;
     }
 
