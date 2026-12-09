@@ -2,6 +2,7 @@ const express = require('express');
 const { queryOne, queryAll, execute } = require('../db');
 const { authenticateToken } = require('../middleware/auth');
 const { attachTagsToTasks, syncTaskTags } = require('../utils/tags');
+const { attachNotesToTasks, insertRestoredTaskNotes } = require('../utils/taskNotes');
 const { buildWorkbookXlsx } = require('../utils/xlsxBuilder');
 
 const pagesRouter = express.Router();
@@ -99,6 +100,7 @@ pagesRouter.get('/:id', (req, res) => {
       }
     }
     attachTagsToTasks(allBlockTasks);
+    attachNotesToTasks(allBlockTasks);
 
     return res.json({ success: true, page, blocks });
   } catch (err) {
@@ -239,6 +241,7 @@ pagesRouter.get('/:id/export/excel', (req, res) => {
       }
     }
     attachTagsToTasks(allBlockTasks);
+    attachNotesToTasks(allBlockTasks);
 
     const nowFormatted = formatReportDate(new Date().toISOString(), tz, tzOffsetMin, lang);
     const pageTitle = (page.title || '').trim() || tr('Adsız Sayfa', 'Untitled Page');
@@ -286,7 +289,7 @@ pagesRouter.get('/:id/export/excel', (req, res) => {
               { v: tr('Oluşturulma Tarihi', 'Created At'), s: 3 },
               { v: tr('Tamamlanma Tarihi', 'Completed At'), s: 3 },
               { v: tr('Geçen Süre', 'Duration'), s: 3 },
-              { v: tr('Açıklama', 'Notes'), s: 3 }
+              { v: tr('Notlar / Açıklama', 'Notes'), s: 3 }
             ]
           }
         ];
@@ -324,14 +327,25 @@ pagesRouter.get('/:id/export/excel', (req, res) => {
             const createdStr = formatReportDate(t.created_at, tz, tzOffsetMin, lang);
             const completedStr = isDone ? formatReportDate(t.completed_at, tz, tzOffsetMin, lang) : '—';
             const durationStr = isDone ? formatReportDuration(t.created_at, t.completed_at, lang) : '';
-            const descStr = (t.description || '').trim();
+            const noteEntries = Array.isArray(t.notes) && t.notes.length > 0
+              ? t.notes.map(n => {
+                  const ts = formatReportDate(n.created_at, tz, tzOffsetMin, lang);
+                  return ts ? `[${ts}] ${n.content}` : n.content;
+                })
+              : [];
+            const rawDesc = (t.description || '').trim();
+            if (rawDesc) noteEntries.push(rawDesc);
+            const descStr = noteEntries.join('\n').slice(0, 32767);
 
+            const descVisualLines = descStr
+              ? descStr.split('\n').reduce((acc, ln) => acc + Math.max(1, Math.ceil(ln.length / 34)), 0)
+              : 1;
             const estLines = Math.max(
               Math.ceil(displayTitle.length / 46),
-              Math.ceil(descStr.length / 30),
+              descVisualLines,
               1
             );
-            const rowHeight = Math.max(22, Math.min(96, estLines * 16 + 8));
+            const rowHeight = Math.max(22, Math.min(260, estLines * 16 + 8));
 
             rows.push({
               height: rowHeight,
@@ -361,7 +375,7 @@ pagesRouter.get('/:id/export/excel', (req, res) => {
             { width: 20 },
             { width: 20 },
             { width: 15 },
-            { width: 32 }
+            { width: 42 }
           ],
           rows,
           merges: ['A1:I1', 'A2:I2'],
@@ -582,6 +596,9 @@ function insertRestoredTask(blockId, userId, t, parentId = null) {
   const newTaskId = result.lastInsertRowid;
   if (Array.isArray(t.tags) && t.tags.length > 0) {
     syncTaskTags(userId, newTaskId, t.tags);
+  }
+  if (Array.isArray(t.notes) && t.notes.length > 0) {
+    insertRestoredTaskNotes(userId, newTaskId, t.notes);
   }
   return newTaskId;
 }

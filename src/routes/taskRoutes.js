@@ -2,6 +2,7 @@ const express = require('express');
 const { db, queryOne, queryAll, execute } = require('../db');
 const { authenticateToken } = require('../middleware/auth');
 const { ensureTag, syncTaskTags, attachTagsToTasks, attachTagsToTask } = require('../utils/tags');
+const { attachNotesToTasks, attachNotesToTask, insertRestoredTaskNotes } = require('../utils/taskNotes');
 
 const router = express.Router();
 router.use(authenticateToken); // Protect all task routes
@@ -274,7 +275,7 @@ router.patch('/reorder', (req, res) => {
 router.post('/', (req, res) => {
   try {
     const userId = req.user.id;
-    const { title, description, category, priority, due_date, is_starred, block_id, is_completed, completed_at, created_at, font_size, is_bold, is_italic, parent_id, tags, position } = req.body;
+    const { title, description, category, priority, due_date, is_starred, block_id, is_completed, completed_at, created_at, font_size, is_bold, is_italic, parent_id, tags, notes, position } = req.body;
 
     if (!title || typeof title !== 'string' || !title.trim()) {
       return res.status(400).json({ success: false, error: 'Görev başlığı boş bırakılamaz.' });
@@ -388,8 +389,11 @@ router.post('/', (req, res) => {
     if (tags !== undefined) {
       syncTaskTags(userId, newTaskId, tags);
     }
+    if (Array.isArray(notes) && notes.length > 0) {
+      insertRestoredTaskNotes(userId, newTaskId, notes, now);
+    }
 
-    const createdTask = attachTagsToTask(queryOne('SELECT * FROM tasks WHERE id = ?', newTaskId));
+    const createdTask = attachNotesToTask(attachTagsToTask(queryOne('SELECT * FROM tasks WHERE id = ?', newTaskId)));
 
     return res.status(201).json({
       success: true,
@@ -563,6 +567,121 @@ router.put('/:id', (req, res) => {
   }
 });
 
+// GET /api/tasks/:id/notes — Bir görevin tüm takip notlarını en yeniden eskiye listeler
+router.get('/:id/notes', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const task = queryOne('SELECT id FROM tasks WHERE id = ? AND user_id = ?', req.params.id, userId);
+    if (!task) {
+      return res.status(404).json({ success: false, error: req.t('Görev bulunamadı.', 'Task not found.') });
+    }
+    const notes = queryAll(
+      `SELECT id, task_id, content, created_at, updated_at
+       FROM task_notes
+       WHERE task_id = ? AND user_id = ?
+       ORDER BY created_at DESC, id DESC`,
+      task.id,
+      userId
+    );
+    return res.json({ success: true, notes });
+  } catch (err) {
+    console.error('Get task notes error:', err);
+    return res.status(500).json({ success: false, error: req.t('Görev notları yüklenemedi.', 'Could not load task notes.') });
+  }
+});
+
+// POST /api/tasks/:id/notes — Göreve yeni not ekler (en üstte görünür)
+router.post('/:id/notes', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const task = queryOne('SELECT id FROM tasks WHERE id = ? AND user_id = ?', req.params.id, userId);
+    if (!task) {
+      return res.status(404).json({ success: false, error: req.t('Görev bulunamadı.', 'Task not found.') });
+    }
+    const content = req.body && typeof req.body.content === 'string' ? req.body.content.trim() : '';
+    if (!content) {
+      return res.status(400).json({ success: false, error: req.t('Not içeriği boş olamaz.', 'Note content cannot be empty.') });
+    }
+    const nowIso = new Date().toISOString();
+    const result = execute(
+      `INSERT INTO task_notes (task_id, user_id, content, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      task.id,
+      userId,
+      content.slice(0, 4000),
+      nowIso,
+      nowIso
+    );
+    const note = queryOne('SELECT id, task_id, content, created_at, updated_at FROM task_notes WHERE id = ?', result.lastInsertRowid);
+    const notes = queryAll(
+      `SELECT id, task_id, content, created_at, updated_at
+       FROM task_notes
+       WHERE task_id = ? AND user_id = ?
+       ORDER BY created_at DESC, id DESC`,
+      task.id,
+      userId
+    );
+    return res.status(201).json({ success: true, note, notes });
+  } catch (err) {
+    console.error('Create task note error:', err);
+    return res.status(500).json({ success: false, error: req.t('Not eklenemedi.', 'Could not add note.') });
+  }
+});
+
+// PUT /api/tasks/:id/notes/:noteId — Görev notunu düzenler
+router.put('/:id/notes/:noteId', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const existing = queryOne(
+      'SELECT id, task_id FROM task_notes WHERE id = ? AND task_id = ? AND user_id = ?',
+      req.params.noteId,
+      req.params.id,
+      userId
+    );
+    if (!existing) {
+      return res.status(404).json({ success: false, error: req.t('Not bulunamadı.', 'Note not found.') });
+    }
+    const content = req.body && typeof req.body.content === 'string' ? req.body.content.trim() : '';
+    if (!content) {
+      return res.status(400).json({ success: false, error: req.t('Not içeriği boş olamaz.', 'Note content cannot be empty.') });
+    }
+    const nowIso = new Date().toISOString();
+    execute(
+      'UPDATE task_notes SET content = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+      content.slice(0, 4000),
+      nowIso,
+      existing.id,
+      userId
+    );
+    const note = queryOne('SELECT id, task_id, content, created_at, updated_at FROM task_notes WHERE id = ?', existing.id);
+    return res.json({ success: true, note });
+  } catch (err) {
+    console.error('Update task note error:', err);
+    return res.status(500).json({ success: false, error: req.t('Not güncellenemedi.', 'Could not update note.') });
+  }
+});
+
+// DELETE /api/tasks/:id/notes/:noteId — Görev notunu siler
+router.delete('/:id/notes/:noteId', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const existing = queryOne(
+      'SELECT id FROM task_notes WHERE id = ? AND task_id = ? AND user_id = ?',
+      req.params.noteId,
+      req.params.id,
+      userId
+    );
+    if (!existing) {
+      return res.status(404).json({ success: false, error: req.t('Not bulunamadı.', 'Note not found.') });
+    }
+    execute('DELETE FROM task_notes WHERE id = ? AND user_id = ?', existing.id, userId);
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('Delete task note error:', err);
+    return res.status(500).json({ success: false, error: req.t('Not silinemedi.', 'Could not delete note.') });
+  }
+});
+
 // DELETE /api/tasks/:id
 router.delete('/:id', (req, res) => {
   try {
@@ -590,6 +709,7 @@ router.get('/export', (req, res) => {
     const userId = req.user.id;
     const tasks = queryAll('SELECT * FROM tasks WHERE user_id = ? ORDER BY created_at DESC', userId);
     attachTagsToTasks(tasks);
+    attachNotesToTasks(tasks);
     const tags = queryAll('SELECT id, name, color, position FROM tags WHERE user_id = ? ORDER BY position ASC, name COLLATE NOCASE ASC', userId);
     const categories = queryAll('SELECT name, color FROM categories WHERE user_id = ?', userId);
     const pages = queryAll('SELECT * FROM pages WHERE user_id = ? ORDER BY position ASC', userId);
@@ -866,6 +986,10 @@ router.post('/import', (req, res) => {
           }
         }
         syncTaskTags(userId, newTaskId, t.tags);
+      }
+
+      if (Array.isArray(t.notes) && t.notes.length > 0) {
+        insertRestoredTaskNotes(userId, newTaskId, t.notes, nowIso);
       }
 
       return newTaskId;

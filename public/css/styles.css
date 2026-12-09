@@ -1545,35 +1545,97 @@ textarea:focus {
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+  padding: 2px 4px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1.5px solid color-mix(in srgb, var(--primary) 50%, var(--border-color));
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+}
+[data-theme="dark"] .mini-task-actions {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.48);
 }
 
-/* Masaüstünde satır aksiyonları (🏷️ ↳ Aa ×) yalnızca üzerine gelince sağ kenarda açılır → sıfır satır kayması */
+/* Masaüstünde satır aksiyonları (📝 🏷️ ↳ Aa ×) üzerine gelince belirgin çerçeveli kutu olarak sağ kenarda açılır */
 @media (hover: hover) {
   .mini-task-actions {
     position: absolute;
-    right: 2px;
+    right: 4px;
     top: 50%;
     transform: translateY(-50%);
-    padding: 1px 2px 1px 14px;
-    border-radius: 7px;
-    background: linear-gradient(90deg, transparent 0%, var(--bg-input) 18%, var(--bg-input) 100%);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.14s ease;
-    z-index: 4;
-  }
-  .mini-task.subtask .mini-task-actions {
-    background: linear-gradient(90deg, transparent 0%, var(--bg-card) 18%, var(--bg-card) 100%);
+    transition: opacity 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    z-index: 5;
   }
   .mini-task:hover .mini-task-actions,
   .mini-task:focus-within .mini-task-actions {
     opacity: 1;
     pointer-events: auto;
   }
+  .mini-task-actions:hover {
+    border-color: var(--primary);
+    box-shadow: 0 3px 12px color-mix(in srgb, var(--primary) 24%, rgba(15, 23, 42, 0.16));
+  }
   body.task-dragging .mini-task-actions {
     opacity: 0 !important;
     pointer-events: none !important;
   }
+}
+
+/* Satır üzerinde not sayısını gösteren tıklanabilir rozet */
+.mini-notes-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--warning) 48%, var(--border-color));
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.35;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+.mini-notes-pill:hover {
+  background: var(--warning);
+  border-color: var(--warning);
+  color: #ffffff;
+}
+[data-density="compact"] .mini-notes-pill {
+  font-size: 0.66rem;
+  padding: 1px 6px;
+}
+
+/* Satır aksiyon barındaki 📝 Görev Notları butonu */
+.mini-notes-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.82;
+  transition: all 0.14s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.mini-notes-btn:hover,
+.mini-notes-btn.has-notes {
+  opacity: 1;
+  color: var(--text-primary);
+}
+.mini-notes-btn:hover {
+  background: var(--primary-light);
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border-color));
 }
 
 .mini-delete-btn {
@@ -3473,6 +3535,11 @@ body.task-dragging * {
   transform: translateY(-1px);
 }
 
+/* Onay popup'ı her zaman diğer tüm modal/popup'ların üstünde görünür */
+#confirm-modal {
+  z-index: 1200;
+}
+
 .confirm-modal-card {
   max-width: 420px;
 }
@@ -3508,6 +3575,214 @@ body.task-dragging * {
 .confirm-modal-footer {
   padding: 14px 24px 18px;
   margin-top: 10px;
+}
+
+/* ==========================================
+   GÖREV TAKİP NOTLARI POPUP'I (Task Notes Modal)
+   ========================================== */
+.task-notes-modal-card {
+  max-width: 580px;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.task-notes-header-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-notes-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.task-notes-modal-body {
+  padding: 14px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.task-notes-task-title {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-left: 3px solid var(--primary);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.4;
+  word-break: break-word;
+  flex-shrink: 0;
+}
+
+.task-notes-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.task-note-textarea {
+  width: 100%;
+  padding: 10px 12px !important;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1.5px solid var(--border-color);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.9rem;
+  line-height: 1.48;
+  resize: vertical;
+  min-height: 64px;
+}
+.task-note-textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-light);
+}
+
+.task-notes-composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.task-notes-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.task-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  max-height: 46vh;
+  padding-right: 2px;
+}
+
+.task-notes-empty {
+  text-align: center;
+  padding: 24px 12px;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  font-style: italic;
+  border: 1.5px dashed var(--border-color);
+  border-radius: 10px;
+}
+
+.task-note-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s ease;
+}
+.task-note-item:first-child {
+  border-left: 3px solid var(--success);
+}
+.task-note-item:hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border-color));
+}
+
+.task-note-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-note-time {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.task-note-edited {
+  font-style: italic;
+  opacity: 0.85;
+}
+
+.task-note-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.task-note-act-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.14s ease;
+}
+.task-note-act-btn:hover {
+  background: var(--bg-card);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+.task-note-act-btn.danger:hover {
+  background: var(--danger-bg);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: var(--danger);
+}
+
+.task-note-content {
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.task-note-edit-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.task-note-edit-textarea {
+  width: 100%;
+  padding: 8px 10px !important;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1.5px solid var(--primary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.88rem;
+  line-height: 1.48;
+  resize: vertical;
+}
+.task-note-edit-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 /* ==========================================

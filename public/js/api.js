@@ -153,6 +153,31 @@ const API = (() => {
       });
     },
 
+    // Task Notes (Görev Takip Notları)
+    async getTaskNotes(taskId) {
+      return request(`/api/tasks/${taskId}/notes`);
+    },
+
+    async addTaskNote(taskId, content) {
+      return request(`/api/tasks/${taskId}/notes`, {
+        method: 'POST',
+        body: JSON.stringify({ content })
+      });
+    },
+
+    async updateTaskNote(taskId, noteId, content) {
+      return request(`/api/tasks/${taskId}/notes/${noteId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ content })
+      });
+    },
+
+    async deleteTaskNote(taskId, noteId) {
+      return request(`/api/tasks/${taskId}/notes/${noteId}`, {
+        method: 'DELETE'
+      });
+    },
+
     // Categories
     async getCategories() {
       return request('/api/tasks/categories/list');

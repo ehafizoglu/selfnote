@@ -171,6 +171,14 @@ const Pages = (() => {
       closeTagEditModal: document.getElementById('close-tag-edit-modal'),
       cancelTagEditModal: document.getElementById('cancel-tag-edit-modal'),
       deleteTagBtn: document.getElementById('delete-tag-btn'),
+      taskNotesModal: document.getElementById('task-notes-modal'),
+      closeTaskNotesModal: document.getElementById('close-task-notes-modal'),
+      taskNotesTaskTitle: document.getElementById('task-notes-task-title'),
+      taskNotesCountBadge: document.getElementById('task-notes-count-badge'),
+      taskNotesForm: document.getElementById('task-notes-form'),
+      taskNoteInput: document.getElementById('task-note-input'),
+      taskNoteAddBtn: document.getElementById('task-note-add-btn'),
+      taskNotesList: document.getElementById('task-notes-list'),
       blocksList: document.getElementById('blocks-list'),
       headerAddFrames: document.getElementById('header-add-frames'),
       addNoteFrameBtn: document.getElementById('add-note-frame-btn'),
@@ -180,6 +188,7 @@ const Pages = (() => {
     setupSidebar();
     setupSearch();
     setupEditorEvents();
+    setupTaskNotesModal();
     setupTagFilterBar();
     setupTagBarDragAndDrop();
     setupDragAndDrop();
@@ -546,7 +555,8 @@ const Pages = (() => {
     if (!q) return true;
     const tokens = q.split(/\s+/).filter(Boolean);
     const tagText = (task.tags || []).map(tg => `#${tg.name} ${tg.name}`).join(' ');
-    const haystack = trLower(`${task.title || ''} ${task.description || ''} ${tagText}`);
+    const notesText = (task.notes || []).map(n => n.content || '').join(' ');
+    const haystack = trLower(`${task.title || ''} ${task.description || ''} ${tagText} ${notesText}`);
     return tokens.every(tok => haystack.includes(tok));
   }
 
@@ -1825,6 +1835,7 @@ const Pages = (() => {
   function createMiniTaskRow(task, isSub = false) {
     const row = document.createElement('div');
     const taskTags = Array.isArray(task.tags) ? task.tags : [];
+    const taskNotes = Array.isArray(task.notes) ? task.notes : [];
     row.className = `mini-task ${isSub ? 'subtask' : ''} ${task.is_completed ? 'completed' : ''}`;
     row.dataset.id = task.id;
 
@@ -1837,9 +1848,11 @@ const Pages = (() => {
           </div>
         </button>
         <textarea class="mini-task-input ${task.is_completed ? 'done' : ''}" rows="1" maxlength="2000"></textarea>
+        <button type="button" class="mini-notes-pill ${taskNotes.length ? '' : 'hidden'}" data-action="task-notes" title="${L(`${taskNotes.length} takip notu — görüntülemek/eklemek için tıkla`, `${P(taskNotes.length, 'note')} — click to view/add`)}">📝 ${taskNotes.length}</button>
         <div class="mini-task-tags ${taskTags.length ? '' : 'hidden'}"></div>
         <span class="mini-task-time" title="${L("Tamamlanma Saati", "Completion time")}"></span>
         <div class="mini-task-actions">
+          <button class="mini-notes-btn ${taskNotes.length ? 'has-notes' : ''}" data-action="task-notes" title="${L("Görev notları / görüşme kayıtları", "Task notes / updates")}">📝</button>
           <button class="mini-tag-btn ${taskTags.length ? 'has-tags' : ''}" data-action="tags" title="${L("Etiket ekle / düzenle", "Add / edit tags")}">🏷️</button>
           <button class="mini-sub-btn ${isSub ? 'is-sub' : ''}" data-action="add-subtask" title="${L("Alt görev ekle ↳ (ya da satıra yazıp Tab'a basın)", "Add subtask ↳ (or type in a row and press Tab)")}">↳</button>
           <button class="mini-format-btn" data-action="format" title="${L('Yazı biçimi (boyut / kalın / italik)', 'Text format (size / bold / italic)')}">Aa</button>
@@ -3112,6 +3125,16 @@ const Pages = (() => {
         return;
       }
 
+      // --- Görev takip notları popup'ı (📝) ---
+      if (btn.dataset.action === 'task-notes' && frame) {
+        const row = btn.closest('.mini-task');
+        if (row && row.dataset.id) {
+          closeAllPalettes();
+          openTaskNotesModal(row.dataset.id, frame);
+        }
+        return;
+      }
+
       // --- Görev etiket paletini aç / kapat (🏷️) ---
       if (btn.dataset.action === 'tags' && frame) {
         const row = btn.closest('.mini-task');
@@ -3486,7 +3509,8 @@ const Pages = (() => {
                     is_bold: task.is_bold ? 1 : 0,
                     is_italic: task.is_italic ? 1 : 0,
                     parent_id: task.parent_id || undefined,
-                    tags: (task.tags || []).map(tg => tg.name)
+                    tags: (task.tags || []).map(tg => tg.name),
+                    notes: task.notes || []
                   });
                   const newParentId = res.task ? res.task.id : undefined;
                   for (const ch of children) {
@@ -3506,7 +3530,8 @@ const Pages = (() => {
                         is_bold: ch.is_bold ? 1 : 0,
                         is_italic: ch.is_italic ? 1 : 0,
                         parent_id: ch.parent_id || newParentId,
-                        tags: (ch.tags || []).map(tg => tg.name)
+                        tags: (ch.tags || []).map(tg => tg.name),
+                        notes: ch.notes || []
                       });
                     } catch (innerErr) {
                       console.error('Alt görev geri alınamadı:', innerErr);
@@ -3525,6 +3550,254 @@ const Pages = (() => {
         } catch (err) {
           UI.showToast(err.message, 'error');
         }
+      }
+    });
+  }
+
+  // ==========================================
+  // Görev Takip Notları Popup'ı (En son girilen en üstte)
+  // ==========================================
+  let activeNotesCtx = null;
+
+  function syncRowNotesBadge(taskId, count) {
+    if (!els || !els.blocksList) return;
+    const row = els.blocksList.querySelector(`.mini-task[data-id="${taskId}"]`);
+    if (!row) return;
+    const pill = row.querySelector('.mini-notes-pill');
+    const btn = row.querySelector('.mini-notes-btn');
+    if (pill) {
+      pill.classList.toggle('hidden', count === 0);
+      pill.textContent = `📝 ${count}`;
+      pill.title = L(`${count} takip notu — görüntülemek/eklemek için tıkla`, `${P(count, 'note')} — click to view/add`);
+    }
+    if (btn) {
+      btn.classList.toggle('has-notes', count > 0);
+    }
+  }
+
+  function renderTaskNotesList(notes) {
+    if (!els.taskNotesList) return;
+    const list = Array.isArray(notes) ? notes : [];
+    if (els.taskNotesCountBadge) {
+      els.taskNotesCountBadge.textContent = String(list.length);
+    }
+
+    els.taskNotesList.innerHTML = '';
+    if (list.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'task-notes-empty';
+      empty.textContent = L('Bu görev için henüz not eklenmedi. Yukarıdan ilk notu ekleyebilirsin.', 'No notes for this task yet. Add the first note above.');
+      els.taskNotesList.appendChild(empty);
+      return;
+    }
+
+    list.forEach(note => {
+      const item = document.createElement('div');
+      item.className = 'task-note-item';
+      item.dataset.noteId = note.id;
+
+      const wasEdited = note.updated_at && note.created_at && note.updated_at !== note.created_at;
+      const timeText = note.created_at
+        ? `${UI.formatDate(note.created_at)} (${UI.formatRelativeTime(note.created_at)})`
+        : '';
+
+      item.innerHTML = `
+        <div class="task-note-item-head">
+          <span class="task-note-time">🕒 ${escAttr(timeText)}${wasEdited ? ` <em class="task-note-edited">(${L('düzenlendi', 'edited')})</em>` : ''}</span>
+          <div class="task-note-item-actions">
+            <button type="button" class="task-note-act-btn" data-note-action="edit" title="${L('Notu düzenle', 'Edit note')}">✎</button>
+            <button type="button" class="task-note-act-btn danger" data-note-action="delete" title="${L('Notu sil', 'Delete note')}">×</button>
+          </div>
+        </div>
+        <div class="task-note-content">${UI.escapeHtml(note.content)}</div>
+      `;
+      els.taskNotesList.appendChild(item);
+    });
+  }
+
+  async function openTaskNotesModal(taskId, frame) {
+    if (!els.taskNotesModal) return;
+    const task = findTaskByIdInBlocks(taskId);
+    if (!task) return;
+
+    activeNotesCtx = { taskId: Number(task.id), task, frame };
+    if (els.taskNotesTaskTitle) {
+      els.taskNotesTaskTitle.textContent = task.title || L('Adsız Görev', 'Untitled Task');
+    }
+    if (els.taskNoteInput) {
+      els.taskNoteInput.value = '';
+    }
+
+    renderTaskNotesList(task.notes || []);
+    els.taskNotesModal.classList.remove('hidden');
+    if (els.taskNoteInput) els.taskNoteInput.focus();
+
+    // Sunucudan en güncel not listesini de çek
+    try {
+      const res = await API.getTaskNotes(task.id);
+      if (activeNotesCtx && activeNotesCtx.taskId === Number(task.id)) {
+        task.notes = res.notes || [];
+        renderTaskNotesList(task.notes);
+        syncRowNotesBadge(task.id, task.notes.length);
+      }
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+    }
+  }
+
+  function closeTaskNotesModal() {
+    if (els.taskNotesModal) els.taskNotesModal.classList.add('hidden');
+    activeNotesCtx = null;
+  }
+
+  function setupTaskNotesModal() {
+    if (!els.taskNotesModal) return;
+
+    if (els.closeTaskNotesModal) {
+      els.closeTaskNotesModal.addEventListener('click', closeTaskNotesModal);
+    }
+    els.taskNotesModal.addEventListener('click', (e) => {
+      if (e.target === els.taskNotesModal) closeTaskNotesModal();
+    });
+
+    // Enter -> hemen ekle, Shift+Enter -> yeni satır
+    if (els.taskNoteInput) {
+      els.taskNoteInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          if (els.taskNotesForm) els.taskNotesForm.requestSubmit();
+        }
+      });
+    }
+
+    // Yeni not ekle
+    if (els.taskNotesForm) {
+      els.taskNotesForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!activeNotesCtx) return;
+        const text = (els.taskNoteInput && els.taskNoteInput.value || '').trim();
+        if (!text) return;
+
+        if (els.taskNoteAddBtn) els.taskNoteAddBtn.disabled = true;
+        try {
+          const { taskId, task, frame } = activeNotesCtx;
+          const res = await API.addTaskNote(taskId, text);
+          task.notes = Array.isArray(res.notes) ? res.notes : [res.note, ...(task.notes || [])];
+          if (els.taskNoteInput) {
+            els.taskNoteInput.value = '';
+            els.taskNoteInput.focus();
+          }
+          renderTaskNotesList(task.notes);
+          syncRowNotesBadge(taskId, task.notes.length);
+          if (frame) setSaveHint(frame, L('Not eklendi ✔', 'Note added ✔'));
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        } finally {
+          if (els.taskNoteAddBtn) els.taskNoteAddBtn.disabled = false;
+        }
+      });
+    }
+
+    // Not listesi içi düzenleme & silme (delegation)
+    if (els.taskNotesList) {
+      els.taskNotesList.addEventListener('click', async (e) => {
+        if (!activeNotesCtx) return;
+        const btn = e.target.closest('button[data-note-action]');
+        if (!btn) return;
+        const item = btn.closest('.task-note-item');
+        if (!item) return;
+        const noteId = Number(item.dataset.noteId);
+        const action = btn.dataset.noteAction;
+        const { taskId, task, frame } = activeNotesCtx;
+        const noteObj = (task.notes || []).find(n => Number(n.id) === noteId);
+        if (!noteObj) return;
+
+        if (action === 'delete') {
+          const confirmed = await UI.confirmAction({
+            title: L('Notu Sil', 'Delete Note'),
+            message: L('Bu görev notunu silmek istediğinizden emin misiniz?', 'Are you sure you want to delete this task note?'),
+            confirmText: L('Evet, Sil', 'Yes, Delete')
+          });
+          if (!confirmed) return;
+
+          try {
+            await API.deleteTaskNote(taskId, noteId);
+            task.notes = (task.notes || []).filter(n => Number(n.id) !== noteId);
+            renderTaskNotesList(task.notes);
+            syncRowNotesBadge(taskId, task.notes.length);
+            if (frame) setSaveHint(frame, L('Not silindi', 'Note deleted'));
+          } catch (err) {
+            UI.showToast(err.message, 'error');
+          }
+          return;
+        }
+
+        if (action === 'edit') {
+          if (item.querySelector('.task-note-edit-wrap')) return;
+          const contentEl = item.querySelector('.task-note-content');
+          if (!contentEl) return;
+          contentEl.classList.add('hidden');
+
+          const wrap = document.createElement('div');
+          wrap.className = 'task-note-edit-wrap';
+          wrap.innerHTML = `
+            <textarea class="task-note-edit-textarea" rows="3" maxlength="4000"></textarea>
+            <div class="task-note-edit-btns">
+              <button type="button" class="btn btn-secondary btn-sm" data-note-action="cancel-edit">${L('Vazgeç', 'Cancel')}</button>
+              <button type="button" class="btn btn-primary btn-sm" data-note-action="save-edit">${L('Kaydet', 'Save')}</button>
+            </div>
+          `;
+          const ta = wrap.querySelector('.task-note-edit-textarea');
+          ta.value = noteObj.content || '';
+          item.appendChild(wrap);
+          ta.focus();
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+
+          ta.addEventListener('keydown', (ke) => {
+            if (ke.key === 'Enter' && !ke.shiftKey) {
+              ke.preventDefault();
+              wrap.querySelector('[data-note-action="save-edit"]')?.click();
+            } else if (ke.key === 'Escape') {
+              ke.stopPropagation();
+              wrap.querySelector('[data-note-action="cancel-edit"]')?.click();
+            }
+          });
+          return;
+        }
+
+        if (action === 'cancel-edit') {
+          item.querySelector('.task-note-edit-wrap')?.remove();
+          item.querySelector('.task-note-content')?.classList.remove('hidden');
+          return;
+        }
+
+        if (action === 'save-edit') {
+          const ta = item.querySelector('.task-note-edit-textarea');
+          const nextText = (ta && ta.value || '').trim();
+          if (!nextText) {
+            UI.showToast(L('Not içeriği boş olamaz.', 'Note content cannot be empty.'), 'error');
+            return;
+          }
+          try {
+            const res = await API.updateTaskNote(taskId, noteId, nextText);
+            if (res.note) {
+              noteObj.content = res.note.content;
+              noteObj.updated_at = res.note.updated_at;
+            }
+            renderTaskNotesList(task.notes);
+            if (frame) setSaveHint(frame, L('Not güncellendi ✔', 'Note updated ✔'));
+          } catch (err) {
+            UI.showToast(err.message, 'error');
+          }
+        }
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && els.taskNotesModal && !els.taskNotesModal.classList.contains('hidden')) {
+        const confirmModal = document.getElementById('confirm-modal');
+        if (confirmModal && !confirmModal.classList.contains('hidden')) return;
+        closeTaskNotesModal();
       }
     });
   }

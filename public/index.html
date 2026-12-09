@@ -51,7 +51,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
-  <link rel="stylesheet" href="/css/styles.css?v=32">
+  <link rel="stylesheet" href="/css/styles.css?v=34">
 </head>
 <body>
   <noscript>
@@ -595,11 +595,35 @@
     </div>
   </div>
 
+  <!-- TASK NOTES MODAL (Görev Takip Notları / Gelişme Günlüğü) -->
+  <div id="task-notes-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="task-notes-modal-title">
+    <div class="modal-card task-notes-modal-card">
+      <div class="modal-header">
+        <div class="task-notes-header-info">
+          <h3 id="task-notes-modal-title">📝 Görev Notları</h3>
+          <span id="task-notes-count-badge" class="task-notes-count-badge">0</span>
+        </div>
+        <button type="button" id="close-task-notes-modal" class="btn-close" aria-label="Kapat">&times;</button>
+      </div>
+      <div class="task-notes-modal-body">
+        <div id="task-notes-task-title" class="task-notes-task-title"></div>
+        <form id="task-notes-form" class="task-notes-composer">
+          <textarea id="task-note-input" class="task-note-textarea" rows="2" maxlength="4000" placeholder="Yeni not / görüşme detayı yazın... (Enter: ekle, Shift+Enter: alt satır)"></textarea>
+          <div class="task-notes-composer-bar">
+            <span class="task-notes-hint">En son eklenen not en üstte görünür</span>
+            <button type="submit" id="task-note-add-btn" class="btn btn-primary btn-sm">＋ Not Ekle</button>
+          </div>
+        </form>
+        <div id="task-notes-list" class="task-notes-list"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Scripts -->
-  <script src="/js/i18n.js?v=32"></script>
-  <script src="/js/api.js?v=32"></script>
-  <script src="/js/ui.js?v=32"></script>
-  <script src="/js/pages.js?v=32"></script>
-  <script src="/js/app.js?v=32"></script>
+  <script src="/js/i18n.js?v=34"></script>
+  <script src="/js/api.js?v=34"></script>
+  <script src="/js/ui.js?v=34"></script>
+  <script src="/js/pages.js?v=34"></script>
+  <script src="/js/app.js?v=34"></script>
 </body>
 </html>

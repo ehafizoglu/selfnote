@@ -101,6 +101,17 @@ db.exec(`
     FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS task_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
   CREATE INDEX IF NOT EXISTS idx_tasks_user_id ON tasks(user_id);
   CREATE INDEX IF NOT EXISTS idx_tasks_is_completed ON tasks(is_completed);
   CREATE INDEX IF NOT EXISTS idx_tasks_created_at ON tasks(created_at);
@@ -109,6 +120,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_tags_user_id ON tags(user_id);
   CREATE INDEX IF NOT EXISTS idx_task_tags_task_id ON task_tags(task_id);
   CREATE INDEX IF NOT EXISTS idx_task_tags_tag_id ON task_tags(tag_id);
+  CREATE INDEX IF NOT EXISTS idx_task_notes_task_id ON task_notes(task_id);
+  CREATE INDEX IF NOT EXISTS idx_task_notes_user_id ON task_notes(user_id);
 `);
 
 // Migration for older databases: link tasks to page blocks (nullable)
