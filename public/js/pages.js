@@ -1848,11 +1848,11 @@ const Pages = (() => {
           </div>
         </button>
         <textarea class="mini-task-input ${task.is_completed ? 'done' : ''}" rows="1" maxlength="2000"></textarea>
-        <button type="button" class="mini-notes-pill ${taskNotes.length ? '' : 'hidden'}" data-action="task-notes" title="${L(`${taskNotes.length} takip notu — görüntülemek/eklemek için tıkla`, `${P(taskNotes.length, 'note')} — click to view/add`)}">📝 ${taskNotes.length}</button>
+        <button type="button" class="mini-notes-pill ${taskNotes.length ? '' : 'hidden'}" data-action="task-notes" aria-label="${L(`${taskNotes.length} takip notu`, `${P(taskNotes.length, 'note')}`)}">📝 ${taskNotes.length}</button>
         <div class="mini-task-tags ${taskTags.length ? '' : 'hidden'}"></div>
         <span class="mini-task-time" title="${L("Tamamlanma Saati", "Completion time")}"></span>
         <div class="mini-task-actions">
-          <button class="mini-notes-btn ${taskNotes.length ? 'has-notes' : ''}" data-action="task-notes" title="${L("Görev notları / görüşme kayıtları", "Task notes / updates")}">📝</button>
+          <button class="mini-notes-btn ${taskNotes.length ? 'has-notes' : ''}" data-action="task-notes" ${taskNotes.length ? '' : `title="${L("Görev notları / görüşme kayıtları", "Task notes / updates")}"`} aria-label="${L("Görev notları / görüşme kayıtları", "Task notes / updates")}">📝</button>
           <button class="mini-tag-btn ${taskTags.length ? 'has-tags' : ''}" data-action="tags" title="${L("Etiket ekle / düzenle", "Add / edit tags")}">🏷️</button>
           <button class="mini-sub-btn ${isSub ? 'is-sub' : ''}" data-action="add-subtask" title="${L("Alt görev ekle ↳ (ya da satıra yazıp Tab'a basın)", "Add subtask ↳ (or type in a row and press Tab)")}">↳</button>
           <button class="mini-format-btn" data-action="format" title="${L('Yazı biçimi (boyut / kalın / italik)', 'Text format (size / bold / italic)')}">Aa</button>
@@ -2878,6 +2878,41 @@ const Pages = (() => {
       }
     });
 
+    // Tıklanan tek bir görev satırını aktif yap (aksiyon barı sadece o satırda açılır)
+    function setActiveTaskRow(targetRow) {
+      els.blocksList.querySelectorAll('.mini-task.is-active').forEach(r => {
+        if (r !== targetRow) r.classList.remove('is-active');
+      });
+      if (targetRow && !targetRow.classList.contains('pending')) {
+        targetRow.classList.add('is-active');
+      }
+    }
+
+    els.blocksList.addEventListener('pointerdown', (e) => {
+      const row = e.target.closest('.mini-task:not(.pending)');
+      if (row) {
+        setActiveTaskRow(row);
+      } else if (!e.target.closest('.mini-tag-palette, .mini-format-palette')) {
+        setActiveTaskRow(null);
+      }
+    });
+
+    els.blocksList.addEventListener('focusin', (e) => {
+      const row = e.target.closest('.mini-task:not(.pending)');
+      if (row) setActiveTaskRow(row);
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.mini-task') || e.target.closest('.modal-overlay')) return;
+      setActiveTaskRow(null);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const anyModalOpen = document.querySelector('.modal-overlay:not(.hidden)');
+      if (!anyModalOpen) setActiveTaskRow(null);
+    });
+
     // Palet dışına tıklanınca açık renk/biçim paletlerini kapat
     // (paletin İÇİNE yapılan tıklamalar kapatmamalı — aksi halde palet açılır açılmaz kaybolur!)
     document.addEventListener('click', (e) => {
@@ -3568,10 +3603,13 @@ const Pages = (() => {
     if (pill) {
       pill.classList.toggle('hidden', count === 0);
       pill.textContent = `📝 ${count}`;
-      pill.title = L(`${count} takip notu — görüntülemek/eklemek için tıkla`, `${P(count, 'note')} — click to view/add`);
+      pill.setAttribute('aria-label', L(`${count} takip notu`, `${P(count, 'note')}`));
+      pill.removeAttribute('title');
     }
     if (btn) {
       btn.classList.toggle('has-notes', count > 0);
+      if (count > 0) btn.removeAttribute('title');
+      else btn.title = L('Görev notları / görüşme kayıtları', 'Task notes / updates');
     }
   }
 
@@ -3615,7 +3653,75 @@ const Pages = (() => {
     });
   }
 
+  // ==========================================
+  // Takip Notu İkonu Üzerine Gelince Son Not Önizleme Popup'ı
+  // ==========================================
+  let hoverPreviewEl = null;
+  let hoverPreviewTrigger = null;
+
+  function ensureNoteHoverPreview() {
+    if (!hoverPreviewEl) {
+      hoverPreviewEl = document.createElement('div');
+      hoverPreviewEl.id = 'task-note-hover-preview';
+      hoverPreviewEl.className = 'task-note-hover-preview hidden';
+      hoverPreviewEl.setAttribute('role', 'tooltip');
+      document.body.appendChild(hoverPreviewEl);
+    }
+    return hoverPreviewEl;
+  }
+
+  function hideNoteHoverPreview() {
+    hoverPreviewTrigger = null;
+    if (hoverPreviewEl) {
+      hoverPreviewEl.classList.add('hidden');
+    }
+  }
+
+  function showNoteHoverPreview(triggerEl, task) {
+    if (!triggerEl || !task || !Array.isArray(task.notes) || task.notes.length === 0) {
+      hideNoteHoverPreview();
+      return;
+    }
+    const latest = task.notes[0];
+    const total = task.notes.length;
+    const pop = ensureNoteHoverPreview();
+    hoverPreviewTrigger = triggerEl;
+
+    const timeText = latest.created_at
+      ? `${UI.formatDate(latest.created_at)} · ${UI.formatRelativeTime(latest.created_at)}`
+      : '';
+
+    pop.innerHTML = `
+      <div class="note-preview-head">
+        <span class="note-preview-label">📝 ${L('Son Takip Notu', 'Latest Note')}</span>
+        ${timeText ? `<span class="note-preview-time">${escAttr(timeText)}</span>` : ''}
+      </div>
+      <div class="note-preview-body">${UI.escapeHtml(latest.content || '')}</div>
+      ${total > 1 ? `<div class="note-preview-foot">${L(`Toplam ${total} not • Tümünü görmek için tıkla`, `${P(total, 'note')} total • Click to view all`)}</div>` : ''}
+    `;
+
+    pop.classList.remove('hidden');
+    pop.style.left = '-9999px';
+    pop.style.top = '-9999px';
+
+    const trRect = triggerEl.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    const pad = 10;
+
+    let left = trRect.left + (trRect.width / 2) - (popRect.width / 2);
+    left = Math.max(pad, Math.min(window.innerWidth - popRect.width - pad, left));
+
+    let top = trRect.top - popRect.height - 8;
+    if (top < pad) {
+      top = Math.min(window.innerHeight - popRect.height - pad, trRect.bottom + 8);
+    }
+
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+  }
+
   async function openTaskNotesModal(taskId, frame) {
+    hideNoteHoverPreview();
     if (!els.taskNotesModal) return;
     const task = findTaskByIdInBlocks(taskId);
     if (!task) return;
@@ -3652,6 +3758,36 @@ const Pages = (() => {
 
   function setupTaskNotesModal() {
     if (!els.taskNotesModal) return;
+
+    // Takip notu ikonu (.mini-notes-pill / .mini-notes-btn) üzerine gelince son notu popup'ta göster
+    if (els.blocksList) {
+      els.blocksList.addEventListener('mouseover', (e) => {
+        const trigger = e.target.closest('.mini-notes-pill, .mini-notes-btn');
+        if (!trigger) return;
+        if (trigger === hoverPreviewTrigger) return;
+        const row = trigger.closest('.mini-task');
+        if (!row || !row.dataset.id) return;
+        const task = findTaskByIdInBlocks(row.dataset.id);
+        if (task && Array.isArray(task.notes) && task.notes.length > 0) {
+          showNoteHoverPreview(trigger, task);
+        } else {
+          hideNoteHoverPreview();
+        }
+      });
+
+      els.blocksList.addEventListener('mouseout', (e) => {
+        if (!hoverPreviewTrigger) return;
+        const leftTrigger = e.target.closest('.mini-notes-pill, .mini-notes-btn');
+        if (!leftTrigger || leftTrigger !== hoverPreviewTrigger) return;
+        const nextEl = e.relatedTarget;
+        if (nextEl && hoverPreviewTrigger.contains(nextEl)) return;
+        hideNoteHoverPreview();
+      });
+
+      els.blocksList.addEventListener('pointerdown', hideNoteHoverPreview);
+    }
+    window.addEventListener('scroll', hideNoteHoverPreview, true);
+    window.addEventListener('blur', hideNoteHoverPreview);
 
     if (els.closeTaskNotesModal) {
       els.closeTaskNotesModal.addEventListener('click', closeTaskNotesModal);

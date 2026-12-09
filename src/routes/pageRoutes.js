@@ -284,12 +284,12 @@ pagesRouter.get('/:id/export/excel', (req, res) => {
               { v: '#', s: 3 },
               { v: tr('Tür', 'Type'), s: 3 },
               { v: tr('Görev', 'Task'), s: 3 },
+              { v: tr('Takip Notları', 'Follow-up Notes'), s: 3 },
               { v: tr('Durum', 'Status'), s: 3 },
               { v: tr('Etiketler', 'Tags'), s: 3 },
               { v: tr('Oluşturulma Tarihi', 'Created At'), s: 3 },
               { v: tr('Tamamlanma Tarihi', 'Completed At'), s: 3 },
-              { v: tr('Geçen Süre', 'Duration'), s: 3 },
-              { v: tr('Notlar / Açıklama', 'Notes'), s: 3 }
+              { v: tr('Geçen Süre', 'Duration'), s: 3 }
             ]
           }
         ];
@@ -330,22 +330,22 @@ pagesRouter.get('/:id/export/excel', (req, res) => {
             const noteEntries = Array.isArray(t.notes) && t.notes.length > 0
               ? t.notes.map(n => {
                   const ts = formatReportDate(n.created_at, tz, tzOffsetMin, lang);
-                  return ts ? `[${ts}] ${n.content}` : n.content;
+                  return ts ? `• [${ts}] ${n.content}` : `• ${n.content}`;
                 })
               : [];
             const rawDesc = (t.description || '').trim();
             if (rawDesc) noteEntries.push(rawDesc);
-            const descStr = noteEntries.join('\n').slice(0, 32767);
+            const notesStr = noteEntries.join('\n').slice(0, 32767);
 
-            const descVisualLines = descStr
-              ? descStr.split('\n').reduce((acc, ln) => acc + Math.max(1, Math.ceil(ln.length / 34)), 0)
+            const notesVisualLines = notesStr
+              ? notesStr.split('\n').reduce((acc, ln) => acc + Math.max(1, Math.ceil(ln.length / 46)), 0)
               : 1;
             const estLines = Math.max(
-              Math.ceil(displayTitle.length / 46),
-              descVisualLines,
+              Math.ceil(displayTitle.length / 42),
+              notesVisualLines,
               1
             );
-            const rowHeight = Math.max(22, Math.min(260, estLines * 16 + 8));
+            const rowHeight = Math.max(22, Math.min(409, estLines * 16 + 10));
 
             rows.push({
               height: rowHeight,
@@ -353,12 +353,12 @@ pagesRouter.get('/:id/export/excel', (req, res) => {
                 { v: idx + 1, t: 'n', s: sCenter },
                 { v: isSub ? tr('↳ Alt Görev', '↳ Subtask') : tr('Görev', 'Task'), s: sCenter },
                 { v: displayTitle, s: sLeft },
+                { v: notesStr, s: sLeft },
                 { v: isDone ? tr('Tamamlandı ✔', 'Completed ✔') : tr('Açık', 'Open'), s: sCenter },
                 { v: tagsStr, s: sLeft },
                 { v: createdStr, s: sCenter },
                 { v: completedStr, s: sCenter },
-                { v: durationStr, s: sCenter },
-                { v: descStr, s: sLeft }
+                { v: durationStr, s: sCenter }
               ]
             });
           });
@@ -367,15 +367,15 @@ pagesRouter.get('/:id/export/excel', (req, res) => {
         return {
           name: frameTitle,
           columns: [
-            { width: 6 },
-            { width: 14 },
+            { width: 5 },
+            { width: 13 },
+            { width: 46 },
             { width: 52 },
-            { width: 16 },
-            { width: 26 },
-            { width: 20 },
-            { width: 20 },
             { width: 15 },
-            { width: 42 }
+            { width: 22 },
+            { width: 19 },
+            { width: 19 },
+            { width: 14 }
           ],
           rows,
           merges: ['A1:I1', 'A2:I2'],
