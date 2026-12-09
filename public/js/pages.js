@@ -141,6 +141,7 @@ const Pages = (() => {
       sidebarPageControls: document.getElementById('sidebar-page-controls'),
       sidebarModeRadios: document.getElementById('sidebar-mode-radios'),
       headerActivePage: document.getElementById('header-active-page'),
+      exportExcelBtn: document.getElementById('export-excel-btn'),
       pageSearchInput: document.getElementById('page-search-input'),
       pageSearchCount: document.getElementById('page-search-count'),
       pageSearchClear: document.getElementById('page-search-clear'),
@@ -275,6 +276,7 @@ const Pages = (() => {
     }
     if (els.headerAddFrames) els.headerAddFrames.classList.add('hidden');
     if (els.headerArrangeBtn) els.headerArrangeBtn.classList.add('hidden');
+    if (els.exportExcelBtn) els.exportExcelBtn.classList.add('hidden');
     closeSidebarOverlay();
     els.pageEditor.classList.add('hidden');
     els.pagesEmpty.classList.add('hidden');
@@ -521,6 +523,7 @@ const Pages = (() => {
     }
     if (els.headerAddFrames) els.headerAddFrames.classList.add('hidden');
     if (els.headerArrangeBtn) els.headerArrangeBtn.classList.add('hidden');
+    if (els.exportExcelBtn) els.exportExcelBtn.classList.add('hidden');
   }
 
   // ==========================================
@@ -1492,6 +1495,7 @@ const Pages = (() => {
       els.headerActivePage.textContent = title || L('Adsız Sayfa', "Untitled Page");
       els.headerActivePage.classList.remove('hidden');
     }
+    if (els.exportExcelBtn) els.exportExcelBtn.classList.remove('hidden');
     if (els.headerAddFrames) els.headerAddFrames.classList.remove('hidden');
     if (els.headerArrangeBtn) els.headerArrangeBtn.classList.remove('hidden');
     renderTagFilterBar();
@@ -1573,12 +1577,8 @@ const Pages = (() => {
     // Dinamik optimum genişlik + kullanıcı boyutu + renk
     frame.style.width = `${block.width ? block.width : GRID.frameW}px`;
     if (block.height) {
-      if (block.type === 'list') {
-        // Görev listeleri kısa olduğunda gereksiz alt boşluk bırakmasın; taşarsa kaydırılsın
-        frame.style.maxHeight = `${block.height}px`;
-      } else {
-        frame.style.height = `${block.height}px`;
-      }
+      frame.style.height = `${block.height}px`;
+      frame.classList.add('has-height');
     }
     if (block.color) {
       frame.style.borderLeftColor = block.color;
@@ -2185,7 +2185,7 @@ const Pages = (() => {
       frame.classList.add('dragging');
     });
 
-    els.blocksList.addEventListener('pointermove', (e) => {
+    window.addEventListener('pointermove', (e) => {
       if (!dragCtx) return;
       const rect = els.blocksList.getBoundingClientRect();
       let x = e.clientX - rect.left + els.blocksList.scrollLeft - dragCtx.grabX;
@@ -2206,8 +2206,8 @@ const Pages = (() => {
       frame.classList.remove('dragging');
       dragCtx = null;
 
-      const x = parseInt(frame.style.left, 10) || 0;
-      const y = parseInt(frame.style.top, 10) || 0;
+      const x = Math.round(parseFloat(frame.style.left)) || 0;
+      const y = Math.round(parseFloat(frame.style.top)) || 0;
 
       const block = state.blocks.find(b => b.id == blockId);
       if (block) {
@@ -2217,15 +2217,15 @@ const Pages = (() => {
 
       try {
         await API.updateBlock(blockId, { pos_x: x, pos_y: y });
-        setSaveHint(frame, 'Konum kaydedildi ✔');
+        setSaveHint(frame, L('Konum kaydedildi ✔', 'Position saved ✔'));
       } catch (err) {
         UI.showToast(err.message, 'error');
       }
       updateCanvasHeight();
     }
 
-    els.blocksList.addEventListener('pointerup', endDrag);
-    els.blocksList.addEventListener('pointercancel', endDrag);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
   }
 
   // ==========================================
@@ -2611,11 +2611,12 @@ const Pages = (() => {
       if (verticalResize) {
         frame.style.maxHeight = '';
         frame.style.height = `${rz.sh}px`;
+        frame.classList.add('has-height');
       }
       frame.classList.add('resizing');
     });
 
-    els.blocksList.addEventListener('pointermove', (e) => {
+    window.addEventListener('pointermove', (e) => {
       if (!rz) return;
       const dx = e.clientX - rz.sx;
       const dy = e.clientY - rz.sy;
@@ -2643,11 +2644,11 @@ const Pages = (() => {
         }
       }
 
-      width = Math.max(240, Math.min(1600, width));
-      height = Math.max(110, Math.min(3000, height));
+      width = Math.round(Math.max(240, Math.min(2400, width)));
+      height = Math.round(Math.max(110, Math.min(3000, height)));
 
-      rz.frame.style.left = `${left}px`;
-      rz.frame.style.top = `${top}px`;
+      rz.frame.style.left = `${Math.round(left)}px`;
+      rz.frame.style.top = `${Math.round(top)}px`;
       rz.frame.style.width = `${width}px`;
       if (rz.verticalResize) {
         rz.frame.style.height = `${height}px`;
@@ -2660,18 +2661,15 @@ const Pages = (() => {
       frame.classList.remove('resizing');
       rz = null;
 
-      const left = parseInt(frame.style.left, 10) || 0;
-      const top = parseInt(frame.style.top, 10) || 0;
-      const w = parseInt(frame.style.width, 10) || null;
+      const left = Math.round(parseFloat(frame.style.left)) || 0;
+      const top = Math.round(parseFloat(frame.style.top)) || 0;
+      const w = Math.round(parseFloat(frame.style.width)) || null;
       const block = state.blocks.find(b => b.id == blockId);
       const h = verticalResize
-        ? (parseInt(frame.style.height, 10) || null)
+        ? (Math.round(parseFloat(frame.style.height)) || null)
         : (block ? (block.height || null) : null);
 
-      if (block && block.type === 'list') {
-        frame.style.height = '';
-        frame.style.maxHeight = h ? `${h}px` : '';
-      }
+      frame.classList.toggle('has-height', !!h);
       frame.querySelectorAll('textarea.mini-task-input').forEach(autoGrowTaskInput);
 
       if (block) {
@@ -2684,15 +2682,15 @@ const Pages = (() => {
       try {
         // Sol/üst kenarlardan boyutlandırma konumu da değiştirir → pos_x/pos_y ile birlikte kaydet
         await API.updateBlock(blockId, { pos_x: left, pos_y: top, width: w, height: h });
-        setSaveHint(frame, 'Boyut kaydedildi ✔');
+        setSaveHint(frame, L('Boyut kaydedildi ✔', 'Size saved ✔'));
       } catch (err) {
         UI.showToast(err.message, 'error');
       }
       updateCanvasHeight();
     }
 
-    els.blocksList.addEventListener('pointerup', endResize);
-    els.blocksList.addEventListener('pointercancel', endResize);
+    window.addEventListener('pointerup', endResize);
+    window.addEventListener('pointercancel', endResize);
   }
 
   // ==========================================
@@ -2780,6 +2778,27 @@ const Pages = (() => {
     els.autoArrangeBtn.addEventListener('click', autoArrangeFrames);
     if (els.headerArrangeBtn) {
       els.headerArrangeBtn.addEventListener('click', autoArrangeFrames);
+    }
+
+    // Aktif sayfayı Excel raporu (.xlsx) olarak indir — her çerçeve ayrı sekme
+    if (els.exportExcelBtn) {
+      els.exportExcelBtn.addEventListener('click', async () => {
+        if (!state.activeId) return;
+        if (state.blocks.length === 0) {
+          UI.showToast(L('Bu sayfada dışa aktarılacak çerçeve yok.', 'No frames to export on this page.'), 'info');
+          return;
+        }
+        els.exportExcelBtn.disabled = true;
+        try {
+          const title = (state.activePage && state.activePage.title) || L('SelfNote', 'SelfNote');
+          await API.downloadPageExcel(state.activeId, title);
+          UI.showToast(L('Excel raporu indirildi! 📊', 'Excel report downloaded! 📊'), 'success');
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        } finally {
+          els.exportExcelBtn.disabled = false;
+        }
+      });
     }
 
     // Sayfa Sil (önce "Emin misin?" onay popup'ı + ardından Geri Al bildirimi)

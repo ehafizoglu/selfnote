@@ -2,6 +2,7 @@ const express = require('express');
 const { queryOne, queryAll, execute } = require('../db');
 const { authenticateToken } = require('../middleware/auth');
 const { attachTagsToTasks, syncTaskTags } = require('../utils/tags');
+const { buildWorkbookXlsx } = require('../utils/xlsxBuilder');
 
 const pagesRouter = express.Router();
 pagesRouter.use(authenticateToken);
@@ -103,6 +104,338 @@ pagesRouter.get('/:id', (req, res) => {
   } catch (err) {
     console.error('Get page error:', err);
     return res.status(500).json({ success: false, error: 'Sayfa yüklenemedi.' });
+  }
+});
+
+// Yardımcılar: Excel raporu tarih, süre ve alt görev ağaç sırası
+function parseUtcDate(raw) {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s)
+    ? `${s.replace(' ', 'T')}Z`
+    : s;
+  const d = new Date(normalized);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function formatReportDate(raw, tz, tzOffsetMin, lang) {
+  const d = parseUtcDate(raw);
+  if (!d) return '';
+  if (tz && typeof tz === 'string') {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).formatToParts(d);
+      const get = (type) => (parts.find(p => p.type === type) || {}).value || '00';
+      return lang === 'en'
+        ? `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`
+        : `${get('day')}.${get('month')}.${get('year')} ${get('hour')}:${get('minute')}`;
+    } catch (_) {
+      // Geçersiz IANA saat dilimi adı gelirse offset yedeğine düş
+    }
+  }
+  const shifted = new Date(d.getTime() - (Number.isFinite(tzOffsetMin) ? tzOffsetMin : 0) * 60000);
+  const pad = (n) => String(n).padStart(2, '0');
+  const Y = shifted.getUTCFullYear();
+  const M = pad(shifted.getUTCMonth() + 1);
+  const D = pad(shifted.getUTCDate());
+  const h = pad(shifted.getUTCHours());
+  const m = pad(shifted.getUTCMinutes());
+  return lang === 'en' ? `${Y}-${M}-${D} ${h}:${m}` : `${D}.${M}.${Y} ${h}:${m}`;
+}
+
+function formatReportDuration(startRaw, endRaw, lang) {
+  const start = parseUtcDate(startRaw);
+  const end = parseUtcDate(endRaw);
+  if (!start || !end) return '';
+  const diffMin = Math.max(0, Math.round((end.getTime() - start.getTime()) / 60000));
+  if (diffMin < 1) return lang === 'en' ? '< 1 min' : '< 1 dk';
+  const days = Math.floor(diffMin / 1440);
+  const hours = Math.floor((diffMin % 1440) / 60);
+  const mins = diffMin % 60;
+  const parts = [];
+  if (days > 0) parts.push(lang === 'en' ? `${days}d` : `${days} gün`);
+  if (hours > 0) parts.push(lang === 'en' ? `${hours}h` : `${hours} sa`);
+  if (mins > 0 && days === 0) parts.push(lang === 'en' ? `${mins}m` : `${mins} dk`);
+  return parts.join(' ');
+}
+
+function orderBlockTasksTree(tasks) {
+  const presentIds = new Set(tasks.map(t => t.id));
+  const childrenOf = {};
+  const orphanSubs = [];
+  for (const t of tasks) {
+    if (t.parent_id) {
+      if (presentIds.has(t.parent_id)) {
+        (childrenOf[t.parent_id] = childrenOf[t.parent_id] || []).push(t);
+      } else {
+        orphanSubs.push(t);
+      }
+    }
+  }
+  const out = [];
+  for (const t of tasks) {
+    if (t.parent_id) continue;
+    out.push({ task: t, isSub: false });
+    for (const ch of (childrenOf[t.id] || [])) {
+      out.push({ task: ch, isSub: true });
+    }
+  }
+  for (const orphan of orphanSubs) {
+    out.push({ task: orphan, isSub: true });
+  }
+  return out;
+}
+
+// GET /:id/export/excel — Aktif sayfanın tüm çerçevelerini ayrı Excel sekmeleri olarak .xlsx raporu üretir
+pagesRouter.get('/:id/export/excel', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const lang = req.query.lang === 'tr'
+      ? 'tr'
+      : (req.query.lang === 'en' ? 'en' : (req.lang === 'en' ? 'en' : 'tr'));
+    const tz = typeof req.query.tz === 'string' ? req.query.tz.trim() : '';
+    const tzOffsetMin = Number.isFinite(Number(req.query.tzOffset)) ? Number(req.query.tzOffset) : 0;
+    const tr = (trText, enText) => (lang === 'en' ? enText : trText);
+
+    const page = queryOne('SELECT * FROM pages WHERE id = ? AND user_id = ?', req.params.id, userId);
+    if (!page) {
+      return res.status(404).json({ success: false, error: tr('Sayfa bulunamadı.', 'Page not found.') });
+    }
+
+    const blocks = queryAll(
+      'SELECT * FROM blocks WHERE page_id = ? AND user_id = ? ORDER BY position ASC, id ASC',
+      page.id,
+      userId
+    );
+
+    if (blocks.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: tr('Bu sayfada Excel raporuna aktarılacak çerçeve bulunmuyor.', 'There are no frames to export on this page.')
+      });
+    }
+
+    const allBlockTasks = [];
+    for (const block of blocks) {
+      if (block.type === 'list') {
+        block.tasks = queryAll(
+          `SELECT * FROM tasks
+           WHERE block_id = ? AND user_id = ?
+           ORDER BY is_completed ASC, position ASC, created_at ASC, id ASC`,
+          block.id,
+          userId
+        );
+        allBlockTasks.push(...block.tasks);
+      } else {
+        block.tasks = [];
+      }
+    }
+    attachTagsToTasks(allBlockTasks);
+
+    const nowFormatted = formatReportDate(new Date().toISOString(), tz, tzOffsetMin, lang);
+    const pageTitle = (page.title || '').trim() || tr('Adsız Sayfa', 'Untitled Page');
+
+    const sheets = blocks.map((block, bIdx) => {
+      if (block.type === 'list') {
+        const frameTitle = (block.title || '').trim() || tr(`Görev Listesi ${bIdx + 1}`, `Task List ${bIdx + 1}`);
+        const tasks = block.tasks || [];
+        const ordered = orderBlockTasksTree(tasks);
+        const taskById = new Map(tasks.map(t => [t.id, t]));
+        const doneCount = tasks.filter(t => t.is_completed).length;
+        const openCount = tasks.length - doneCount;
+
+        const summaryText = tr(
+          `Sayfa: ${pageTitle}   •   Rapor Tarihi: ${nowFormatted}   •   Toplam: ${tasks.length} görev (${openCount} açık, ${doneCount} tamamlandı)`,
+          `Page: ${pageTitle}   •   Exported: ${nowFormatted}   •   Total: ${tasks.length} tasks (${openCount} open, ${doneCount} completed)`
+        );
+
+        const rows = [
+          {
+            height: 28,
+            cells: [
+              { v: frameTitle, s: 1 },
+              { v: '', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 },
+              { v: '', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }
+            ]
+          },
+          {
+            height: 20,
+            cells: [
+              { v: summaryText, s: 2 },
+              { v: '', s: 2 }, { v: '', s: 2 }, { v: '', s: 2 }, { v: '', s: 2 },
+              { v: '', s: 2 }, { v: '', s: 2 }, { v: '', s: 2 }, { v: '', s: 2 }
+            ]
+          },
+          { height: 8, cells: [] },
+          {
+            height: 25,
+            cells: [
+              { v: '#', s: 3 },
+              { v: tr('Tür', 'Type'), s: 3 },
+              { v: tr('Görev', 'Task'), s: 3 },
+              { v: tr('Durum', 'Status'), s: 3 },
+              { v: tr('Etiketler', 'Tags'), s: 3 },
+              { v: tr('Oluşturulma Tarihi', 'Created At'), s: 3 },
+              { v: tr('Tamamlanma Tarihi', 'Completed At'), s: 3 },
+              { v: tr('Geçen Süre', 'Duration'), s: 3 },
+              { v: tr('Açıklama', 'Notes'), s: 3 }
+            ]
+          }
+        ];
+
+        if (ordered.length === 0) {
+          rows.push({
+            height: 24,
+            cells: [
+              { v: '', s: 11 },
+              { v: '', s: 11 },
+              { v: tr('Bu görev listesinde henüz kayıt yok.', 'No tasks in this list yet.'), s: 11 },
+              { v: '', s: 11 }, { v: '', s: 11 }, { v: '', s: 11 },
+              { v: '', s: 11 }, { v: '', s: 11 }, { v: '', s: 11 }
+            ]
+          });
+        } else {
+          ordered.forEach((item, idx) => {
+            const t = item.task;
+            const isSub = item.isSub;
+            const isDone = !!t.is_completed;
+            const sLeft = isDone ? 4 : (isSub ? 5 : 0);
+            const sCenter = isDone ? 7 : (isSub ? 8 : 6);
+
+            // Alt görevin kendi etiketi yoksa üst görev etiketlerini de raporda göster
+            const directTags = Array.isArray(t.tags) ? t.tags : [];
+            let effectiveTags = directTags;
+            if (isSub && directTags.length === 0 && t.parent_id) {
+              const parent = taskById.get(t.parent_id);
+              if (parent && Array.isArray(parent.tags) && parent.tags.length > 0) {
+                effectiveTags = parent.tags;
+              }
+            }
+            const tagsStr = effectiveTags.map(tg => `#${tg.name}`).join(', ');
+            const displayTitle = isSub ? `↳ ${t.title || ''}` : (t.title || '');
+            const createdStr = formatReportDate(t.created_at, tz, tzOffsetMin, lang);
+            const completedStr = isDone ? formatReportDate(t.completed_at, tz, tzOffsetMin, lang) : '—';
+            const durationStr = isDone ? formatReportDuration(t.created_at, t.completed_at, lang) : '';
+            const descStr = (t.description || '').trim();
+
+            const estLines = Math.max(
+              Math.ceil(displayTitle.length / 46),
+              Math.ceil(descStr.length / 30),
+              1
+            );
+            const rowHeight = Math.max(22, Math.min(96, estLines * 16 + 8));
+
+            rows.push({
+              height: rowHeight,
+              cells: [
+                { v: idx + 1, t: 'n', s: sCenter },
+                { v: isSub ? tr('↳ Alt Görev', '↳ Subtask') : tr('Görev', 'Task'), s: sCenter },
+                { v: displayTitle, s: sLeft },
+                { v: isDone ? tr('Tamamlandı ✔', 'Completed ✔') : tr('Açık', 'Open'), s: sCenter },
+                { v: tagsStr, s: sLeft },
+                { v: createdStr, s: sCenter },
+                { v: completedStr, s: sCenter },
+                { v: durationStr, s: sCenter },
+                { v: descStr, s: sLeft }
+              ]
+            });
+          });
+        }
+
+        return {
+          name: frameTitle,
+          columns: [
+            { width: 6 },
+            { width: 14 },
+            { width: 52 },
+            { width: 16 },
+            { width: 26 },
+            { width: 20 },
+            { width: 20 },
+            { width: 15 },
+            { width: 32 }
+          ],
+          rows,
+          merges: ['A1:I1', 'A2:I2'],
+          freezeRow: 4,
+          autoFilter: `A4:I${rows.length}`
+        };
+      }
+
+      // Not çerçevesi sekmesi (tüm not içeriği tek hücrede, satır sonları korunarak)
+      const noteTitle = (block.title || '').trim() || tr(`Not ${bIdx + 1}`, `Note ${bIdx + 1}`);
+      const noteCreated = formatReportDate(block.created_at, tz, tzOffsetMin, lang);
+      const noteUpdated = formatReportDate(block.updated_at, tz, tzOffsetMin, lang);
+      const noteMeta = tr(
+        `Sayfa: ${pageTitle}   •   Oluşturulma: ${noteCreated || '—'}   •   Son Güncelleme: ${noteUpdated || '—'}`,
+        `Page: ${pageTitle}   •   Created: ${noteCreated || '—'}   •   Updated: ${noteUpdated || '—'}`
+      );
+
+      const rows = [
+        { height: 28, cells: [{ v: noteTitle, s: 1 }] },
+        { height: 20, cells: [{ v: noteMeta, s: 2 }] },
+        { height: 8, cells: [] },
+        { height: 25, cells: [{ v: tr('Not İçeriği', 'Note Content'), s: 9 }] }
+      ];
+
+      const rawContent = String(block.content || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      if (rawContent.trim().length === 0) {
+        rows.push({
+          height: 28,
+          cells: [{ v: tr('Bu not çerçevesi boş.', 'This note frame is empty.'), s: 11 }]
+        });
+      } else {
+        const safeText = rawContent.slice(0, 32767); // Excel tek hücre karakter üst sınırı
+        const totalVisualLines = safeText
+          .split('\n')
+          .reduce((acc, line) => acc + Math.max(1, Math.ceil(line.length / 100)), 0);
+        const noteRowHeight = Math.max(40, Math.min(409, totalVisualLines * 16 + 16));
+        rows.push({
+          height: noteRowHeight,
+          cells: [{ v: safeText, s: 10 }]
+        });
+      }
+
+      return {
+        name: noteTitle,
+        columns: [{ width: 110 }],
+        rows,
+        freezeRow: 4
+      };
+    });
+
+    const xlsxBuffer = buildWorkbookXlsx(sheets);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const safeSlug = pageTitle
+      .replace(/[\\/:*?"<>|]+/g, '')
+      .replace(/\s+/g, '_')
+      .slice(0, 48) || 'SelfNote';
+    const asciiFallback = safeSlug
+      .replace(/ç/g, 'c').replace(/Ç/g, 'C')
+      .replace(/ğ/g, 'g').replace(/Ğ/g, 'G')
+      .replace(/ı/g, 'i').replace(/İ/g, 'I')
+      .replace(/ö/g, 'o').replace(/Ö/g, 'O')
+      .replace(/ş/g, 's').replace(/Ş/g, 'S')
+      .replace(/ü/g, 'u').replace(/Ü/g, 'U')
+      .replace(/[^a-zA-Z0-9_-]/g, '_') || 'SelfNote';
+    const utf8Name = `SelfNote_${safeSlug}_${dateStamp}.xlsx`;
+    const asciiName = `SelfNote_${asciiFallback}_${dateStamp}.xlsx`;
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(utf8Name)}`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(xlsxBuffer);
+  } catch (err) {
+    console.error('Excel export error:', err);
+    return res.status(500).json({ success: false, error: req.t('Excel raporu oluşturulamadı.', 'Could not generate Excel report.') });
   }
 });
 
@@ -279,7 +612,7 @@ function insertRestoredBlock(pageId, userId, b) {
     normalizeFontSize(b.font_size),
     b.is_bold ? 1 : 0,
     b.is_italic ? 1 : 0,
-    clampInt(b.width, 240, 1600, null),
+    clampInt(b.width, 240, 2400, null),
     clampInt(b.height, 110, 3000, null),
     clampInt(b.columns !== undefined && b.columns !== null ? b.columns : 1, 1, 3, 1)
   );
@@ -373,7 +706,7 @@ blocksRouter.put('/:id', (req, res) => {
     const italicVal = req.body.is_italic !== undefined ? (req.body.is_italic ? 1 : 0) : (block.is_italic ? 1 : 0);
 
     // Boyut: null = otomatik (içeriğe göre). Görev kolon sayısı 1–3
-    const width = req.body.width !== undefined ? clampInt(req.body.width, 240, 1600, null) : block.width;
+    const width = req.body.width !== undefined ? clampInt(req.body.width, 240, 2400, null) : block.width;
     const height = req.body.height !== undefined ? clampInt(req.body.height, 110, 3000, null) : block.height;
     const columns = req.body.columns !== undefined ? clampInt(req.body.columns, 1, 3, 1) : (block.columns || 1);
 

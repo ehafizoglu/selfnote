@@ -288,9 +288,63 @@ const API = (() => {
       });
     },
 
-    // Export & Import (Yedek İndir / Yükle)
+    // Export & Import (Yedek İndir / Yükle & Excel Raporu)
     getExportUrl() {
       return `/api/tasks/export?token=${getToken()}`;
+    },
+
+    async downloadPageExcel(pageId, fallbackPageTitle = 'SelfNote') {
+      const token = getToken();
+      let tz = '';
+      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) {}
+      const tzOffset = new Date().getTimezoneOffset();
+      const qs = new URLSearchParams({
+        lang: typeof LANG === 'string' ? LANG : 'tr',
+        tz,
+        tzOffset: String(tzOffset)
+      });
+
+      const res = await fetch(`/api/pages/${encodeURIComponent(pageId)}/export/excel?${qs.toString()}`, {
+        method: 'GET',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          'X-Lang': typeof LANG === 'string' ? LANG : 'tr'
+        }
+      });
+
+      if (!res.ok) {
+        let msg = L('Excel raporu oluşturulamadı.', 'Could not generate Excel report.');
+        try {
+          const errJson = await res.json();
+          if (errJson && errJson.error) msg = errJson.error;
+        } catch (_) {}
+        if (res.status === 401) {
+          clearSession();
+          window.dispatchEvent(new CustomEvent('auth:expired'));
+        }
+        throw new Error(msg);
+      }
+
+      const blob = await res.blob();
+      let filename = `SelfNote_${String(fallbackPageTitle || 'Report').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Report'}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const disp = res.headers.get('Content-Disposition') || '';
+      const utf8Match = disp.match(/filename\*=UTF-8''([^;]+)/i);
+      const plainMatch = disp.match(/filename="([^"]+)"/i);
+      if (utf8Match && utf8Match[1]) {
+        try { filename = decodeURIComponent(utf8Match[1]); } catch (_) {}
+      } else if (plainMatch && plainMatch[1]) {
+        filename = plainMatch[1];
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      return filename;
     },
 
     async importBackup(data, mode = 'merge') {
