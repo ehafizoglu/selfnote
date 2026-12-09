@@ -776,7 +776,7 @@ router.post('/import', (req, res) => {
         b.is_bold ? 1 : 0,
         b.is_italic ? 1 : 0,
         clampInt(b.width, 240, 1600, null),
-        clampInt(b.height, 200, 3000, null),
+        clampInt(b.height, 110, 3000, null),
         clampInt(b.columns !== undefined && b.columns !== null ? b.columns : 1, 1, 3, 1),
         safeIso(b.created_at, nowIso),
         nowIso

@@ -280,7 +280,7 @@ function insertRestoredBlock(pageId, userId, b) {
     b.is_bold ? 1 : 0,
     b.is_italic ? 1 : 0,
     clampInt(b.width, 240, 1600, null),
-    clampInt(b.height, 200, 3000, null),
+    clampInt(b.height, 110, 3000, null),
     clampInt(b.columns !== undefined && b.columns !== null ? b.columns : 1, 1, 3, 1)
   );
 
@@ -341,8 +341,9 @@ function normalizeFontSize(value) {
   return Number.isFinite(n) ? Math.max(12, Math.min(22, n)) : null;
 }
 
-// Tamsayıyı [min, max] aralığına sabitler; geçersizse fallback döner
+// Tamsayıyı [min, max] aralığına sabitler; boş veya geçersizse fallback döner
 function clampInt(value, min, max, fallback = null) {
+  if (value === null || value === undefined || value === '') return fallback;
   const n = Math.round(Number(value));
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 }
@@ -373,7 +374,7 @@ blocksRouter.put('/:id', (req, res) => {
 
     // Boyut: null = otomatik (içeriğe göre). Görev kolon sayısı 1–3
     const width = req.body.width !== undefined ? clampInt(req.body.width, 240, 1600, null) : block.width;
-    const height = req.body.height !== undefined ? clampInt(req.body.height, 200, 3000, null) : block.height;
+    const height = req.body.height !== undefined ? clampInt(req.body.height, 110, 3000, null) : block.height;
     const columns = req.body.columns !== undefined ? clampInt(req.body.columns, 1, 3, 1) : (block.columns || 1);
 
     execute(

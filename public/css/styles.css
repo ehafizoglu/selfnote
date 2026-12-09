@@ -486,11 +486,14 @@ textarea:focus {
 /* Sayfalar görünümü: tüm ekran genişliğini ve maksimum dikey alanı kullan */
 .app-screen.pages-mode .header-container {
   max-width: none;
-  padding: 10px 18px;
+  padding: 7px 14px;
+}
+.app-screen.pages-mode .header-actions {
+  gap: 8px;
 }
 .app-screen.pages-mode .app-main {
   max-width: none;
-  padding: 12px 14px 40px;
+  padding: 8px 10px 26px;
 }
 
 /* ==========================================================================
@@ -1330,8 +1333,8 @@ textarea:focus {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-left: 4px solid var(--primary);
-  border-radius: 16px;
-  padding: 12px 14px 12px 14px;
+  border-radius: 14px;
+  padding: 10px 12px;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .block-frame:hover { border-color: var(--border-color-focus); }
@@ -1341,8 +1344,8 @@ textarea:focus {
 .block-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
+  gap: 7px;
+  margin-bottom: 5px;
   cursor: grab;
   touch-action: none; /* pointer-drag mobilde de çalışsın */
   user-select: none;
@@ -1426,10 +1429,10 @@ textarea:focus {
 .block-tasks {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin-bottom: 6px;
+  gap: 3px;
+  margin-bottom: 0;
   flex: 1 1 auto;
-  min-height: 40px;
+  min-height: 24px;
   overflow-y: auto; /* dar/aler çerçevede görevler çerçeve içinde kayar */
 }
 
@@ -1465,9 +1468,11 @@ textarea:focus {
   transition: all 0.15s ease;
 }
 .mini-task-main {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 3px 6px;
   width: 100%;
   min-width: 0;
 }
@@ -1494,16 +1499,16 @@ textarea:focus {
 }
 
 .mini-task-input {
-  flex: 1 1 0; /* uzun metin satır düzenini bozmasın: pay ile genişler */
-  min-width: 0;
+  flex: 1 1 150px; /* uzun metin satır düzenini bozmasın: etiketler sığınca aynı satırda kalır */
+  min-width: 80px;
   padding: 2px 6px;
   border-radius: 6px;
   background: transparent;
   border: 1px solid transparent;
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 0.92rem;
-  line-height: 1.45;
+  font-size: 0.9rem;
+  line-height: 1.4;
   resize: none;        /* textarea: boyutlandırma köşeleri yerine otomatik büyüme */
   overflow-y: hidden;  /* JS yüksekliği kendisi yönetir (200px üstünde kaydırmalı) */
   display: block;
@@ -1524,6 +1529,45 @@ textarea:focus {
   color: #10b981;
   white-space: nowrap;
   flex-shrink: 0;
+}
+.mini-task-time:empty {
+  display: none;
+}
+
+.mini-task-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* Masaüstünde satır aksiyonları (🏷️ ↳ Aa ×) yalnızca üzerine gelince sağ kenarda açılır → sıfır satır kayması */
+@media (hover: hover) {
+  .mini-task-actions {
+    position: absolute;
+    right: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 1px 2px 1px 14px;
+    border-radius: 7px;
+    background: linear-gradient(90deg, transparent 0%, var(--bg-input) 18%, var(--bg-input) 100%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.14s ease;
+    z-index: 4;
+  }
+  .mini-task.subtask .mini-task-actions {
+    background: linear-gradient(90deg, transparent 0%, var(--bg-card) 18%, var(--bg-card) 100%);
+  }
+  .mini-task:hover .mini-task-actions,
+  .mini-task:focus-within .mini-task-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  body.task-dragging .mini-task-actions {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
 }
 
 .mini-delete-btn {
@@ -1916,26 +1960,26 @@ textarea:focus {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 16px;
-  padding: 10px 14px;
-  margin-bottom: 16px;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: 14px;
+  border-radius: 12px;
   box-shadow: var(--shadow-sm);
 }
 
 .tag-bar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   flex: 1 1 320px;
   min-width: 0;
   flex-wrap: wrap;
 }
 
 .tag-bar-label {
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 700;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -1946,13 +1990,13 @@ textarea:focus {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
   flex: 1;
   min-width: 0;
 }
 
 .tag-bar-empty {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--text-muted);
   font-style: italic;
 }
@@ -1961,14 +2005,14 @@ textarea:focus {
   --tag-color: #6366f1;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
+  gap: 3px;
+  padding: 3px 8px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--tag-color) 14%, var(--bg-input));
   border: 1px solid color-mix(in srgb, var(--tag-color) 38%, var(--border-color));
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.16s ease;
@@ -2196,12 +2240,14 @@ textarea:focus {
 }
 
 .mini-task-tags {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
-  padding-left: 42px; /* sürükleme tutamacı + checkbox genişliği kadar hizalı */
-  padding-bottom: 2px;
+  gap: 4px;
+  padding-left: 0;
+  padding-bottom: 0;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 .mini-tag-chip {
@@ -2585,7 +2631,7 @@ textarea:focus {
 
 /* Tuval artık üst bar olmadığı için çok daha fazla dikey alan kullanabilir */
 .pages-view.sidebar-layout .blocks-list {
-  min-height: max(540px, calc(100vh - 190px));
+  min-height: max(540px, calc(100vh - 140px));
 }
 
 /* Sol Menü Paneli */
@@ -2599,8 +2645,8 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   position: sticky;
-  top: 68px;
-  max-height: calc(100vh - 82px);
+  top: 56px;
+  max-height: calc(100vh - 68px);
   overflow: hidden;
   transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease, box-shadow 0.2s ease;
   z-index: 220;
@@ -3418,17 +3464,30 @@ body.task-dragging * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   margin-left: 2px;
   border-radius: 50%;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   line-height: 1;
-  opacity: 0.55;
-  transition: opacity 0.14s ease, background-color 0.14s ease, transform 0.14s ease;
+  opacity: 0.65;
+  transition: width 0.14s ease, opacity 0.14s ease, margin-left 0.14s ease, background-color 0.14s ease, transform 0.14s ease;
 }
-.tag-filter-pill:hover .tag-pill-edit {
-  opacity: 0.9;
+@media (hover: hover) {
+  .tag-pill-edit {
+    width: 0;
+    margin-left: 0;
+    opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .tag-filter-pill:hover .tag-pill-edit,
+  .tag-filter-pill:focus-within .tag-pill-edit {
+    width: 16px;
+    margin-left: 2px;
+    opacity: 0.9;
+    pointer-events: auto;
+  }
 }
 .tag-pill-edit:hover {
   opacity: 1;
@@ -3609,8 +3668,160 @@ body.task-dragging * {
 .mini-task.completed .mini-task-time { order: 10; flex-basis: 100%; padding-left: 42px; }
 
 .lang-switch { display: inline-flex; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
-.lang-btn { background: transparent; border: 0; color: var(--text-secondary); font: 700 12px var(--font-family); padding: 7px 9px; cursor: pointer; }
+.lang-btn { background: transparent; border: 0; color: var(--text-secondary); font: 700 12px var(--font-family); padding: 6px 8px; cursor: pointer; }
 .lang-btn.active { background: var(--primary); color: #fff; }
+
+/* ==========================================
+   GÖRÜNÜM YOĞUNLUĞU (Kompakt / Normal)
+   ========================================== */
+.density-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.77rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: var(--transition);
+}
+.density-toggle-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+.density-toggle-btn.active {
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border-color));
+  background: var(--primary-light);
+}
+
+@media (max-width: 1180px) {
+  .density-toggle-btn span {
+    display: none;
+  }
+  .density-toggle-btn {
+    padding: 6px 7px;
+  }
+}
+
+[data-density="compact"] .app-screen.pages-mode .header-container {
+  padding: 5px 12px;
+}
+[data-density="compact"] .app-screen.pages-mode .app-main {
+  padding: 6px 8px 20px;
+}
+[data-density="compact"] .tag-filter-bar {
+  padding: 5px 9px;
+  margin-bottom: 8px;
+  gap: 5px 8px;
+  border-radius: 10px;
+}
+[data-density="compact"] .tag-filter-pill {
+  padding: 2px 7px;
+  font-size: 0.75rem;
+}
+[data-density="compact"] .tag-pill-count {
+  min-width: 15px;
+  height: 15px;
+  font-size: 0.68rem;
+  padding: 0 4px;
+}
+[data-density="compact"] .tag-mode-btn,
+[data-density="compact"] .tag-completed-btn {
+  padding: 3px 8px;
+  font-size: 0.73rem;
+}
+[data-density="compact"] .tag-split-btn {
+  padding: 4px 9px;
+  font-size: 0.74rem;
+}
+[data-density="compact"] .block-frame {
+  padding: 8px 10px;
+  border-radius: 12px;
+}
+[data-density="compact"] .block-header {
+  gap: 5px;
+  margin-bottom: 4px;
+}
+[data-density="compact"] .block-title-input {
+  padding: 3px 6px;
+  font-size: 0.92rem;
+}
+[data-density="compact"] .block-actions {
+  gap: 4px;
+}
+[data-density="compact"] .block-btn-action {
+  width: 26px;
+  height: 26px;
+  font-size: 0.85rem;
+  border-radius: 6px;
+}
+[data-density="compact"] .add-task-bar {
+  margin-bottom: 5px;
+}
+[data-density="compact"] .add-task-input {
+  padding: 5px 8px;
+  font-size: 0.84rem;
+  border-radius: 8px;
+}
+[data-density="compact"] .block-tasks,
+[data-density="compact"] .task-col {
+  gap: 2px;
+}
+[data-density="compact"] .mini-task {
+  padding: 2px 6px;
+  border-radius: 6px;
+  gap: 2px;
+}
+[data-density="compact"] .mini-task-main {
+  gap: 2px 5px;
+}
+[data-density="compact"] .mini-drag-handle {
+  width: 12px;
+  height: 18px;
+  font-size: 0.78rem;
+}
+[data-density="compact"] .checkbox-circle.mini {
+  width: 17px;
+  height: 17px;
+}
+[data-density="compact"] .mini-task-input {
+  padding: 1px 4px;
+  font-size: 0.84rem;
+  line-height: 1.32;
+}
+[data-density="compact"] .mini-tag-chip {
+  font-size: 0.67rem;
+}
+[data-density="compact"] .mini-tag-chip-label {
+  padding: 1px 3px 1px 6px;
+}
+[data-density="compact"] .mini-tag-remove {
+  padding: 0 5px 0 1px;
+  font-size: 0.78rem;
+}
+[data-density="compact"] .mini-task.subtask {
+  margin-left: 16px;
+}
+[data-density="compact"] .mini-task-time {
+  font-size: 0.68rem;
+}
+[data-density="compact"] .mini-task.completed .mini-task-time {
+  padding-left: 34px;
+}
+[data-density="compact"] .block-note-input {
+  padding: 9px 11px;
+  font-size: 0.88rem;
+  line-height: 1.48;
+  min-height: 110px;
+}
 @media (max-width: 640px) {
   .app-header .header-actions, .app-header .header-left { gap: 4px; }
   .app-header .brand-name, .app-header .brand .brand-icon { display: none; }

@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
     tags: [],
     modalTags: [],
     theme: localStorage.getItem('selfnote_theme') || 'dark',
+    density: localStorage.getItem('selfnote_density') === 'normal' ? 'normal' : 'compact',
     categoryColorMap: {}
   };
 
@@ -32,6 +33,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Elements - Theme & Actions
   const themeToggleBtn = document.getElementById('theme-toggle-btn');
+  const densityToggleBtn = document.getElementById('density-toggle-btn');
+  const densityToggleLabel = document.getElementById('density-toggle-label');
   const exportBtn = document.getElementById('export-btn');
   const importBtn = document.getElementById('import-btn');
 
@@ -72,8 +75,21 @@ document.addEventListener('DOMContentLoaded', () => {
   const cancelCatModalBtn = document.getElementById('cancel-cat-modal-btn');
   const newCatName = document.getElementById('new-cat-name');
 
-  // Apply Initial Theme
+  // Apply Initial Theme & Density
   document.documentElement.setAttribute('data-theme', state.theme);
+  document.documentElement.setAttribute('data-density', state.density);
+
+  function syncDensityUI() {
+    const isCompact = state.density === 'compact';
+    document.documentElement.setAttribute('data-density', state.density);
+    if (densityToggleBtn) {
+      densityToggleBtn.classList.toggle('active', isCompact);
+      densityToggleBtn.setAttribute('aria-pressed', String(isCompact));
+    }
+    if (densityToggleLabel) {
+      densityToggleLabel.textContent = isCompact ? L('Kompakt', 'Compact') : L('Normal', 'Normal');
+    }
+  }
 
   // ==========================================
   // Initialization & Auth Flow
@@ -81,6 +97,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function switchLanguage(lang) {
     if (lang === LANG) return;
     I18N.set(lang);
+    syncDensityUI();
     if (API.getToken()) {
       await loadCategories();
       renderModalTagSuggestions();
@@ -91,6 +108,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function init() {
     I18N.collect();
     I18N.apply();
+    syncDensityUI();
     document.querySelectorAll('.lang-btn').forEach(b => b.addEventListener('click', () => switchLanguage(b.dataset.lang)));
     setupEventListeners();
 
@@ -312,6 +330,17 @@ document.addEventListener('DOMContentLoaded', () => {
       document.documentElement.setAttribute('data-theme', newTheme);
       localStorage.setItem('selfnote_theme', newTheme);
     });
+
+    // Density Toggle (Kompakt / Normal)
+    if (densityToggleBtn) {
+      densityToggleBtn.addEventListener('click', () => {
+        const nextDensity = state.density === 'compact' ? 'normal' : 'compact';
+        state.density = nextDensity;
+        localStorage.setItem('selfnote_density', nextDensity);
+        syncDensityUI();
+        window.dispatchEvent(new CustomEvent('density:change', { detail: { density: nextDensity } }));
+      });
+    }
 
     // Export Data (Backup)
     exportBtn.addEventListener('click', () => {

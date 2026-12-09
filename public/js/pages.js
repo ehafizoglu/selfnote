@@ -17,7 +17,7 @@ const Pages = (() => {
   const SIDEBAR_MODE_KEY = 'selfnote_sidebar_mode';
 
   // Varsayılan grid yerleşimi (dinamik: ekran genişliğine göre hesaplanır)
-  const GRID = { cols: 3, frameW: 460, colW: 484, rowH: 390, gap: 24, margin: 20 };
+  const GRID = { cols: 3, frameW: 460, colW: 472, rowH: 360, gap: 12, margin: 10 };
 
   const savedSidebarMode = localStorage.getItem(SIDEBAR_MODE_KEY);
   const state = {
@@ -93,7 +93,7 @@ const Pages = (() => {
     } while (cols > 1);
 
     GRID.cols = cols;
-    GRID.frameW = Math.max(280, Math.min(frameW, 620));
+    GRID.frameW = Math.max(280, Math.min(frameW, 780));
     GRID.colW = GRID.frameW + GRID.gap;
   }
 
@@ -149,6 +149,7 @@ const Pages = (() => {
       pagesEmpty: document.getElementById('pages-empty-state'),
       pageTitleInput: document.getElementById('page-title-input'),
       autoArrangeBtn: document.getElementById('auto-arrange-btn'),
+      headerArrangeBtn: document.getElementById('header-arrange-btn'),
       formatAllWrap: document.getElementById('format-all-wrap'),
       formatAllBtn: document.getElementById('format-all-btn'),
       formatAllPalette: document.getElementById('format-all-palette'),
@@ -212,6 +213,11 @@ const Pages = (() => {
     window.addEventListener('auth:success', () => start());
     window.addEventListener('auth:logout', reset);
     window.addEventListener('auth:expired', reset);
+    window.addEventListener('density:change', () => {
+      if (!els || !els.blocksList) return;
+      els.blocksList.querySelectorAll('textarea.mini-task-input').forEach(autoGrowTaskInput);
+      updateCanvasHeight();
+    });
 
     // Yeni kategori eklendiğinde çerçeve kategori seçicilerini tazele
     window.addEventListener('categories:updated', populateFrameCategorySelects);
@@ -268,6 +274,7 @@ const Pages = (() => {
       els.headerActivePage.classList.add('hidden');
     }
     if (els.headerAddFrames) els.headerAddFrames.classList.add('hidden');
+    if (els.headerArrangeBtn) els.headerArrangeBtn.classList.add('hidden');
     closeSidebarOverlay();
     els.pageEditor.classList.add('hidden');
     els.pagesEmpty.classList.add('hidden');
@@ -513,6 +520,7 @@ const Pages = (() => {
       els.headerActivePage.classList.add('hidden');
     }
     if (els.headerAddFrames) els.headerAddFrames.classList.add('hidden');
+    if (els.headerArrangeBtn) els.headerArrangeBtn.classList.add('hidden');
   }
 
   // ==========================================
@@ -1485,6 +1493,7 @@ const Pages = (() => {
       els.headerActivePage.classList.remove('hidden');
     }
     if (els.headerAddFrames) els.headerAddFrames.classList.remove('hidden');
+    if (els.headerArrangeBtn) els.headerArrangeBtn.classList.remove('hidden');
     renderTagFilterBar();
     updateGlobalSearchCounter();
     renderBlocks();
@@ -1564,7 +1573,12 @@ const Pages = (() => {
     // Dinamik optimum genişlik + kullanıcı boyutu + renk
     frame.style.width = `${block.width ? block.width : GRID.frameW}px`;
     if (block.height) {
-      frame.style.height = `${block.height}px`;
+      if (block.type === 'list') {
+        // Görev listeleri kısa olduğunda gereksiz alt boşluk bırakmasın; taşarsa kaydırılsın
+        frame.style.maxHeight = `${block.height}px`;
+      } else {
+        frame.style.height = `${block.height}px`;
+      }
     }
     if (block.color) {
       frame.style.borderLeftColor = block.color;
@@ -1823,13 +1837,15 @@ const Pages = (() => {
           </div>
         </button>
         <textarea class="mini-task-input ${task.is_completed ? 'done' : ''}" rows="1" maxlength="2000"></textarea>
+        <div class="mini-task-tags ${taskTags.length ? '' : 'hidden'}"></div>
         <span class="mini-task-time" title="${L("Tamamlanma Saati", "Completion time")}"></span>
-        <button class="mini-tag-btn ${taskTags.length ? 'has-tags' : ''}" data-action="tags" title="${L("Etiket ekle / düzenle", "Add / edit tags")}">🏷️</button>
-        <button class="mini-sub-btn ${isSub ? 'is-sub' : ''}" data-action="add-subtask" title="${L("Alt görev ekle ↳ (ya da satıra yazıp Tab'a basın)", "Add subtask ↳ (or type in a row and press Tab)")}">↳</button>
-        <button class="mini-format-btn" data-action="format" title="${L('Yazı biçimi (boyut / kalın / italik)', 'Text format (size / bold / italic)')}">Aa</button>
-        <button class="mini-delete-btn" data-action="delete" title="${L("Görevi Sil", "Delete task")}">×</button>
+        <div class="mini-task-actions">
+          <button class="mini-tag-btn ${taskTags.length ? 'has-tags' : ''}" data-action="tags" title="${L("Etiket ekle / düzenle", "Add / edit tags")}">🏷️</button>
+          <button class="mini-sub-btn ${isSub ? 'is-sub' : ''}" data-action="add-subtask" title="${L("Alt görev ekle ↳ (ya da satıra yazıp Tab'a basın)", "Add subtask ↳ (or type in a row and press Tab)")}">↳</button>
+          <button class="mini-format-btn" data-action="format" title="${L('Yazı biçimi (boyut / kalın / italik)', 'Text format (size / bold / italic)')}">Aa</button>
+          <button class="mini-delete-btn" data-action="delete" title="${L("Görevi Sil", "Delete task")}">×</button>
+        </div>
       </div>
-      <div class="mini-task-tags ${taskTags.length ? '' : 'hidden'}"></div>
       <div class="mini-format-palette hidden"></div>
       <div class="mini-tag-palette hidden"></div>
     `;
@@ -2577,10 +2593,14 @@ const Pages = (() => {
       e.stopPropagation();
       try { handle.setPointerCapture(e.pointerId); } catch (_) { /* yoksay */ }
 
+      const edge = handle.dataset.edge;
+      const verticalResize = edge.includes('n') || edge.includes('s');
+
       rz = {
         frame,
         blockId: frame.dataset.id,
-        edge: handle.dataset.edge,
+        edge,
+        verticalResize,
         sx: e.clientX,
         sy: e.clientY,
         sl: parseInt(frame.style.left, 10) || 0,
@@ -2588,6 +2608,10 @@ const Pages = (() => {
         sw: frame.offsetWidth,
         sh: frame.offsetHeight
       };
+      if (verticalResize) {
+        frame.style.maxHeight = '';
+        frame.style.height = `${rz.sh}px`;
+      }
       frame.classList.add('resizing');
     });
 
@@ -2620,26 +2644,36 @@ const Pages = (() => {
       }
 
       width = Math.max(240, Math.min(1600, width));
-      height = Math.max(200, Math.min(3000, height));
+      height = Math.max(110, Math.min(3000, height));
 
       rz.frame.style.left = `${left}px`;
       rz.frame.style.top = `${top}px`;
       rz.frame.style.width = `${width}px`;
-      rz.frame.style.height = `${height}px`;
+      if (rz.verticalResize) {
+        rz.frame.style.height = `${height}px`;
+      }
     });
 
     async function endResize() {
       if (!rz) return;
-      const { frame, blockId } = rz;
+      const { frame, blockId, verticalResize } = rz;
       frame.classList.remove('resizing');
       rz = null;
 
       const left = parseInt(frame.style.left, 10) || 0;
       const top = parseInt(frame.style.top, 10) || 0;
       const w = parseInt(frame.style.width, 10) || null;
-      const h = parseInt(frame.style.height, 10) || null;
-
       const block = state.blocks.find(b => b.id == blockId);
+      const h = verticalResize
+        ? (parseInt(frame.style.height, 10) || null)
+        : (block ? (block.height || null) : null);
+
+      if (block && block.type === 'list') {
+        frame.style.height = '';
+        frame.style.maxHeight = h ? `${h}px` : '';
+      }
+      frame.querySelectorAll('textarea.mini-task-input').forEach(autoGrowTaskInput);
+
       if (block) {
         block.pos_x = left;
         block.pos_y = top;
@@ -2685,47 +2719,68 @@ const Pages = (() => {
       });
     });
 
-    // ⤢ Otomatik Diz: Gerçek çerçeve genişlikleriyle SOL→SAĞ satır paketleme.
-    // Sabit grid varsayımında kalmıyoruz → geniş çerçeveler üst üste binmez.
-    els.autoArrangeBtn.addEventListener('click', async () => {
+    // ⤢ Akıllı Tam Genişlik Masonry Otomatik Diz (hem üst bar hem sol menü)
+    async function autoArrangeFrames() {
       if (!state.activeId || state.blocks.length === 0) return;
 
       try {
         const canvasW = els.blocksList.clientWidth || 1000;
         const margin = GRID.margin;
         const gap = GRID.gap;
-        const maxW = Math.max(240, canvasW - margin * 2); // tuvalden geniş tek çerçeveyi kıs
+        const usable = Math.max(260, canvasW - margin * 2);
 
-        let x = margin;
-        let y = margin;
-        let rowMaxH = 0;
+        const maxCols = canvasW >= 1320 ? 3 : (canvasW >= 720 ? 2 : 1);
+        const cols = Math.max(1, Math.min(state.blocks.length, maxCols));
+        const colW = Math.max(260, Math.min(1600, Math.floor((usable - gap * (cols - 1)) / cols)));
+        const colY = new Array(cols).fill(margin);
 
         for (const block of state.blocks) {
-          const frame = els.blocksList.querySelector(`.block-frame[data-id="${block.id}"]`);
-          const w = Math.min(frame ? frame.offsetWidth : (Number(block.width) || GRID.frameW), maxW);
-          const h = frame ? frame.offsetHeight : (Number(block.height) || 320);
-
-          // Sağ kenara sığmıyorsa yeni satıra in (ilk çerçevede satır açma)
-          if (x > margin && x + w > canvasW - margin) {
-            x = margin;
-            y += rowMaxH + gap;
-            rowMaxH = 0;
+          // En kısa sütunu seç (Masonry) → kısa çerçevelerin altında boşluk kalmaz
+          let bestCol = 0;
+          for (let c = 1; c < cols; c++) {
+            if (colY[c] < colY[bestCol]) bestCol = c;
           }
 
-          block.pos_x = x;
-          block.pos_y = y;
-          rowMaxH = Math.max(rowMaxH, h);
-          x += w + gap;
+          const frame = els.blocksList.querySelector(`.block-frame[data-id="${block.id}"]`);
+          let measuredH = Number(block.height) || 260;
+          if (frame) {
+            frame.style.width = `${colW}px`;
+            if (block.type === 'list') {
+              frame.style.height = '';
+              frame.style.maxHeight = '';
+              frame.querySelectorAll('textarea.mini-task-input').forEach(autoGrowTaskInput);
+            }
+            measuredH = frame.offsetHeight || measuredH;
+          }
 
-          await API.updateBlock(block.id, { pos_x: block.pos_x, pos_y: block.pos_y });
+          block.width = colW;
+          block.pos_x = margin + bestCol * (colW + gap);
+          block.pos_y = colY[bestCol];
+          if (block.type === 'list') {
+            block.height = null; // Kısa listeler içeriğe tam otursun
+          }
+
+          colY[bestCol] += measuredH + gap;
         }
 
+        await Promise.all(state.blocks.map(block => API.updateBlock(block.id, {
+          pos_x: block.pos_x,
+          pos_y: block.pos_y,
+          width: block.width,
+          height: block.type === 'list' ? null : (block.height || null)
+        })));
+
         renderBlocks();
-        UI.showToast(L('Çerçeveler üst üste bindirmeden sıralandı. ⤢', "Frames arranged without overlap. ⤢"), 'success');
+        UI.showToast(L('Çerçeveler ekrana sığdırıldı. ⤢', "Frames fitted to screen. ⤢"), 'success');
       } catch (err) {
         UI.showToast(err.message, 'error');
       }
-    });
+    }
+
+    els.autoArrangeBtn.addEventListener('click', autoArrangeFrames);
+    if (els.headerArrangeBtn) {
+      els.headerArrangeBtn.addEventListener('click', autoArrangeFrames);
+    }
 
     // Sayfa Sil (önce "Emin misin?" onay popup'ı + ardından Geri Al bildirimi)
     els.pageDeleteBtn.addEventListener('click', async () => {
