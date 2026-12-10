@@ -748,7 +748,13 @@ router.post('/import', (req, res) => {
   }
 
   const safeIso = (value, fallback = null) => {
-    const t = value ? Date.parse(value) : NaN;
+    if (!value) return fallback;
+    const s = String(value).trim();
+    if (!s) return fallback;
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s)
+      ? `${s.replace(' ', 'T')}Z`
+      : s;
+    const t = Date.parse(normalized);
     return Number.isFinite(t) ? new Date(t).toISOString() : fallback;
   };
   const normalizeHex = (color) => {
@@ -773,6 +779,7 @@ router.post('/import', (req, res) => {
     db.exec('BEGIN');
 
     if (mode === 'replace') {
+      execute('DELETE FROM task_notes WHERE user_id = ?', userId);
       execute('DELETE FROM tasks WHERE user_id = ?', userId);
       execute('DELETE FROM blocks WHERE user_id = ?', userId);
       execute('DELETE FROM pages WHERE user_id = ?', userId);
@@ -895,11 +902,11 @@ router.post('/import', (req, res) => {
         clampInt(b.font_size, 12, 22, null),
         b.is_bold ? 1 : 0,
         b.is_italic ? 1 : 0,
-        clampInt(b.width, 240, 1600, null),
+        clampInt(b.width, 240, 2400, null),
         clampInt(b.height, 110, 3000, null),
         clampInt(b.columns !== undefined && b.columns !== null ? b.columns : 1, 1, 3, 1),
         safeIso(b.created_at, nowIso),
-        nowIso
+        safeIso(b.updated_at, nowIso)
       );
 
       importedBlocks++;
@@ -929,6 +936,7 @@ router.post('/import', (req, res) => {
     // 5) Görevler — 2 geçişli ekleme (önce üst görevler, sonra alt görevler)
     const taskIdMap = new Map();
     let importedTasks = 0;
+    let importedNotes = 0;
 
     const insertTaskFromBackup = (t, remappedParentId) => {
       if (!t || typeof t.title !== 'string' || !t.title.trim()) return null;
@@ -963,7 +971,7 @@ router.post('/import', (req, res) => {
         t.is_starred ? 1 : 0,
         targetBlockId,
         safeIso(t.created_at, nowIso),
-        nowIso,
+        safeIso(t.updated_at, nowIso),
         clampInt(t.font_size, 12, 22, null),
         t.is_bold ? 1 : 0,
         t.is_italic ? 1 : 0,
@@ -989,7 +997,7 @@ router.post('/import', (req, res) => {
       }
 
       if (Array.isArray(t.notes) && t.notes.length > 0) {
-        insertRestoredTaskNotes(userId, newTaskId, t.notes, nowIso);
+        importedNotes += insertRestoredTaskNotes(userId, newTaskId, t.notes, nowIso);
       }
 
       return newTaskId;
@@ -1026,10 +1034,14 @@ router.post('/import', (req, res) => {
         pages: totalPagesImported,
         blocks: importedBlocks,
         tasks: importedTasks,
+        notes: importedNotes,
         tags: importedTags,
         categories: importedCategories
       },
-      message: `Yedek içe aktarıldı (${totalPagesImported} sayfa, ${importedBlocks} çerçeve, ${importedTasks} görev).`
+      message: req.t(
+        `Yedek içe aktarıldı (${totalPagesImported} sayfa, ${importedBlocks} çerçeve, ${importedTasks} görev${importedNotes ? `, ${importedNotes} takip notu` : ''}).`,
+        `Backup imported (${totalPagesImported} pages, ${importedBlocks} frames, ${importedTasks} tasks${importedNotes ? `, ${importedNotes} notes` : ''}).`
+      )
     });
   } catch (err) {
     try { db.exec('ROLLBACK'); } catch (_) {}

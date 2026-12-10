@@ -50,21 +50,30 @@ function attachNotesToTask(task) {
   return task;
 }
 
+function parseTimestampIso(raw, fallbackIso) {
+  if (!raw) return fallbackIso;
+  const s = String(raw).trim();
+  if (!s) return fallbackIso;
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s)
+    ? `${s.replace(' ', 'T')}Z`
+    : s;
+  const t = Date.parse(normalized);
+  return Number.isFinite(t) ? new Date(t).toISOString() : fallbackIso;
+}
+
 /**
  * Inserts an array of note objects onto a task (used during backup import / undo restore).
+ * @returns {number} count of inserted notes
  */
 function insertRestoredTaskNotes(userId, taskId, notes, fallbackIso) {
-  if (!Array.isArray(notes) || notes.length === 0) return;
+  if (!Array.isArray(notes) || notes.length === 0) return 0;
   const nowIso = fallbackIso || new Date().toISOString();
+  let count = 0;
   for (const n of notes) {
     const text = n && typeof n.content === 'string' ? n.content.trim() : '';
     if (!text) continue;
-    const cAt = n.created_at && !Number.isNaN(Date.parse(n.created_at))
-      ? new Date(n.created_at).toISOString()
-      : nowIso;
-    const uAt = n.updated_at && !Number.isNaN(Date.parse(n.updated_at))
-      ? new Date(n.updated_at).toISOString()
-      : cAt;
+    const cAt = parseTimestampIso(n.created_at, nowIso);
+    const uAt = parseTimestampIso(n.updated_at, cAt);
     execute(
       `INSERT INTO task_notes (task_id, user_id, content, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?)`,
@@ -74,7 +83,9 @@ function insertRestoredTaskNotes(userId, taskId, notes, fallbackIso) {
       cAt,
       uAt
     );
+    count++;
   }
+  return count;
 }
 
 module.exports = {

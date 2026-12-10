@@ -400,6 +400,9 @@ document.addEventListener('DOMContentLoaded', () => {
           const pCount = Array.isArray(json.pages) ? json.pages.length : 0;
           const bCount = Array.isArray(json.blocks) ? json.blocks.length : 0;
           const tCount = Array.isArray(json.tasks) ? json.tasks.length : 0;
+          const nCount = Array.isArray(json.tasks)
+            ? json.tasks.reduce((acc, t) => acc + (Array.isArray(t && t.notes) ? t.notes.length : 0), 0)
+            : 0;
           const tgCount = Array.isArray(json.tags) ? json.tags.length : 0;
           const exportedLabel = json.exportedAt ? UI.formatDate(json.exportedAt) : L('Bilinmiyor', "Unknown");
 
@@ -414,6 +417,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <span>📄 <strong>${pCount}</strong> ${L('Sayfa', 'Pages')}</span>
                 <span>🧱 <strong>${bCount}</strong> ${L('Çerçeve', 'Frames')}</span>
                 <span>☑️ <strong>${tCount}</strong> ${L('Görev', 'Tasks')}</span>
+                ${nCount > 0 ? `<span>📝 <strong>${nCount}</strong> ${L('Takip Notu', 'Task Notes')}</span>` : ''}
                 <span>🏷️ <strong>${tgCount}</strong> ${L('Etiket', 'Tags')}</span>
               </div>
               <div class="import-preview-meta">
