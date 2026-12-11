@@ -797,9 +797,9 @@ const Pages = (() => {
   }
 
   function taskMatchesTagFilter(task) {
-    if (!isTagFilterActive()) return true;
-    // Varsayılan: filtrede yalnızca tamamlanmayan görevler gelsin; kullanıcı açarsa tamamlananlar da dahil olur
+    // "✓ Tamamlananlar" kapalıysa tamamlanan görevler hiçbir yerde gösterilmez
     if (!state.tagIncludeCompleted && task.is_completed) return false;
+    if (!isTagFilterActive()) return true;
     const taskTagIds = new Set((task.tags || []).map(tg => Number(tg.id)));
     // Alt görev, bağlı olduğu üst görevin etiketlerini de miras alır (üst görev eşleşince alt görevleri de gelir)
     if (task.parent_id) {
@@ -1692,6 +1692,7 @@ const Pages = (() => {
     const globalQuery = (state.pageSearch || '').trim();
     const hasSearch = !!(localQuery || globalQuery);
     const filteringByTags = isTagFilterActive();
+    const showCompleted = state.tagIncludeCompleted;
 
     const updateFrameListSearchUI = (visibleCount, totalCount) => {
       if (!frame) return;
@@ -1724,8 +1725,9 @@ const Pages = (() => {
       return;
     }
 
-    const visibleTasks = (filteringByTags || hasSearch)
+    const visibleTasks = (!showCompleted || filteringByTags || hasSearch)
       ? tasks.filter(t => (
+        (showCompleted || !t.is_completed) &&
         (!filteringByTags || taskMatchesTagFilter(t)) &&
         (!globalQuery || taskMatchesText(t, globalQuery)) &&
         (!localQuery || taskMatchesText(t, localQuery))
@@ -1734,15 +1736,20 @@ const Pages = (() => {
 
     updateFrameListSearchUI(visibleTasks.length, tasks.length);
 
-    if ((filteringByTags || hasSearch) && visibleTasks.length === 0) {
+    if (visibleTasks.length === 0) {
       const hint = document.createElement('div');
       hint.className = 'block-tasks-empty filtered-empty';
       if (hasSearch && filteringByTags) {
         hint.textContent = L('Seçili etiketler ve aramayla eşleşen görev yok.', "No task matches the selected tags and search.");
       } else if (hasSearch) {
         hint.textContent = L('Aramayla eşleşen görev yok.', "No task matches the search.");
-      } else {
+      } else if (filteringByTags) {
         hint.textContent = L('Seçili etiketlerle eşleşen görev yok.', "No task matches the selected tags.");
+      } else {
+        hint.textContent = L(
+          `Tüm görevler tamamlandı (${tasks.length}). Görmek için yukarıdan "✓ Tamamlananlar"ı seçin.`,
+          `All ${P(tasks.length, 'task')} completed. Select "✓ Completed" above to view.`
+        );
       }
       container.appendChild(hint);
       return;

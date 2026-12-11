@@ -33,7 +33,7 @@ const I18N = (() => {
   "VE (Kesişim)": "AND (all)",
   "VEYA (Birleşim)": "OR (any)",
   "✓ Tamamlananlar": "✓ Completed",
-  "Filtrede tamamlanan görevleri de dahil et": "Also include completed tasks in filter",
+  "Seçiliyse tamamlanan görevler de görünür; seçili değilse gizlenir": "When selected, completed tasks are shown; otherwise hidden",
   "✂️ Ayrı Görev Listesi Oluştur": "✂️ Split into New List",
   "✕ Temizle": "✕ Clear",
   "📝 Not Çerçevesi Ekle": "📝 Add Note Frame",

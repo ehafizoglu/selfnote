@@ -3,6 +3,7 @@ const { db, queryOne, queryAll, execute } = require('../db');
 const { authenticateToken } = require('../middleware/auth');
 const { ensureTag, syncTaskTags, attachTagsToTasks, attachTagsToTask } = require('../utils/tags');
 const { attachNotesToTasks, attachNotesToTask, insertRestoredTaskNotes } = require('../utils/taskNotes');
+const { computePagePerformance } = require('../utils/performance');
 
 const router = express.Router();
 router.use(authenticateToken); // Protect all task routes
@@ -130,16 +131,16 @@ router.get('/stats', (req, res) => {
   try {
     const userId = req.user.id;
 
-    const total = queryOne('SELECT COUNT(*) as count FROM tasks WHERE user_id = ? AND block_id IS NULL', userId).count;
-    const completed = queryOne('SELECT COUNT(*) as count FROM tasks WHERE user_id = ? AND block_id IS NULL AND is_completed = 1', userId).count;
+    const total = queryOne('SELECT COUNT(*) as count FROM tasks WHERE user_id = ?', userId).count;
+    const completed = queryOne('SELECT COUNT(*) as count FROM tasks WHERE user_id = ? AND is_completed = 1', userId).count;
     const active = total - completed;
-    const starred = queryOne('SELECT COUNT(*) as count FROM tasks WHERE user_id = ? AND block_id IS NULL AND is_starred = 1', userId).count;
+    const starred = queryOne('SELECT COUNT(*) as count FROM tasks WHERE user_id = ? AND is_starred = 1', userId).count;
 
     // Completed today
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const completedToday = queryOne(
-      'SELECT COUNT(*) as count FROM tasks WHERE user_id = ? AND block_id IS NULL AND is_completed = 1 AND completed_at >= ?',
+      'SELECT COUNT(*) as count FROM tasks WHERE user_id = ? AND is_completed = 1 AND completed_at >= ?',
       userId,
       todayStart.toISOString()
     ).count;
@@ -147,7 +148,7 @@ router.get('/stats', (req, res) => {
     // Overdue tasks (due_date in past and not completed)
     const nowIso = new Date().toISOString();
     const overdue = queryOne(
-      'SELECT COUNT(*) as count FROM tasks WHERE user_id = ? AND block_id IS NULL AND is_completed = 0 AND due_date IS NOT NULL AND due_date < ?',
+      'SELECT COUNT(*) as count FROM tasks WHERE user_id = ? AND is_completed = 0 AND due_date IS NOT NULL AND due_date < ?',
       userId,
       nowIso
     ).count;
@@ -169,6 +170,39 @@ router.get('/stats', (req, res) => {
   } catch (err) {
     console.error('Stats error:', err);
     return res.status(500).json({ success: false, error: 'İstatistikler alınamadı.' });
+  }
+});
+
+// GET /api/tasks/performance — Kullanıcının tüm çerçevelerindeki tamamlama performansını ölçer
+router.get('/performance', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const lang = req.query.lang === 'en' ? 'en' : (req.lang === 'en' ? 'en' : 'tr');
+    const tz = typeof req.query.tz === 'string' ? req.query.tz.trim() : '';
+    const tzOffsetMin = Number.isFinite(Number(req.query.tzOffset)) ? Number(req.query.tzOffset) : 0;
+    const days = Number(req.query.days) || 14;
+
+    const blocks = queryAll(
+      "SELECT * FROM blocks WHERE user_id = ? AND type = 'list' ORDER BY page_id ASC, position ASC, id ASC",
+      userId
+    );
+    const allTasks = [];
+    for (const block of blocks) {
+      block.tasks = queryAll('SELECT * FROM tasks WHERE block_id = ? AND user_id = ?', block.id, userId);
+      allTasks.push(...block.tasks);
+    }
+    const orphanTasks = queryAll('SELECT * FROM tasks WHERE block_id IS NULL AND user_id = ?', userId);
+    if (orphanTasks.length > 0) {
+      blocks.push({ id: 0, type: 'list', title: lang === 'en' ? 'General Tasks' : 'Genel Görevler', tasks: orphanTasks });
+      allTasks.push(...orphanTasks);
+    }
+    attachTagsToTasks(allTasks);
+
+    const performance = computePagePerformance(blocks, { tz, tzOffsetMin, lang, days });
+    return res.json({ success: true, performance });
+  } catch (err) {
+    console.error('Tasks performance error:', err);
+    return res.status(500).json({ success: false, error: req.t('Performans verileri hesaplanamadı.', 'Could not compute performance metrics.') });
   }
 });
 

@@ -3,6 +3,7 @@ const { queryOne, queryAll, execute } = require('../db');
 const { authenticateToken } = require('../middleware/auth');
 const { attachTagsToTasks, syncTaskTags } = require('../utils/tags');
 const { attachNotesToTasks, insertRestoredTaskNotes } = require('../utils/taskNotes');
+const { computePagePerformance } = require('../utils/performance');
 const { buildWorkbookXlsx } = require('../utils/xlsxBuilder');
 
 const pagesRouter = express.Router();
@@ -196,7 +197,341 @@ function orderBlockTasksTree(tasks) {
   return out;
 }
 
-// GET /:id/export/excel — Aktif sayfanın tüm çerçevelerini ayrı Excel sekmeleri olarak .xlsx raporu üretir
+function buildPerformanceSheet(pageTitle, nowFormatted, perf, lang) {
+  const tr = (trText, enText) => (lang === 'en' ? enText : trText);
+  const s = perf.summary;
+
+  const emptyCells = (count, style = 0) => Array.from({ length: count }, () => ({ v: '', s: style }));
+  const bannerSubtitle = tr(
+    `Rapor Tarihi: ${nowFormatted}   •   Toplam: ${s.total} görev   •   Tamamlanan: ${s.completed}   •   Tamamlanma Oranı: %${s.completionRate}   •   Ort. Süre: ${s.avgText}`,
+    `Exported: ${nowFormatted}   •   Total: ${s.total} tasks   •   Completed: ${s.completed}   •   Completion Rate: ${s.completionRate}%   •   Avg Time: ${s.avgText}`
+  );
+
+  const rows = [];
+  const merges = ['A1:O1', 'A2:O2'];
+
+  // Row 1-3: Title & Spacer
+  rows.push({
+    height: 28,
+    cells: [{ v: tr(`📊 Performans Raporu — ${pageTitle}`, `📊 Performance Report — ${pageTitle}`), s: 1 }, ...emptyCells(14, 1)]
+  });
+  rows.push({
+    height: 20,
+    cells: [{ v: bannerSubtitle, s: 2 }, ...emptyCells(14, 2)]
+  });
+  rows.push({ height: 8, cells: [] });
+
+  // Row 4-13: KPI Summary Table (A4:C13)
+  rows.push({
+    height: 24,
+    cells: [
+      { v: tr('Özet Performans Göstergesi', 'Performance KPI'), s: 3 },
+      { v: tr('Değer', 'Value'), s: 3 },
+      { v: tr('Detay / Not', 'Detail'), s: 3 }
+    ]
+  });
+
+  const kpiRows = [
+    { label: tr('Toplam Görev', 'Total Tasks'), val: s.total, detail: tr(`${s.open} açık / ${s.completed} tamamlandı`, `${s.open} open / ${s.completed} completed`), valStyle: 13 },
+    { label: tr('Tamamlanan Görev', 'Completed Tasks'), val: s.completed, detail: tr(`Oran: %${s.completionRate}`, `Rate: ${s.completionRate}%`), valStyle: 7 },
+    { label: tr('Açık Görev', 'Open Tasks'), val: s.open, detail: tr('Devam eden görevler', 'Active tasks'), valStyle: 6 },
+    { label: tr('Tamamlanma Oranı (%)', 'Completion Rate (%)'), val: s.completionRate, detail: '%', valStyle: 13 },
+    { label: tr('Son 7 Günde Tamamlanan', 'Completed (Last 7d)'), val: s.completedLast7d, detail: tr(`Son 7 günde açılan: ${s.createdLast7d}`, `Created (Last 7d): ${s.createdLast7d}`), valStyle: 6 },
+    { label: tr('Bugün Tamamlanan', 'Completed Today'), val: s.completedToday, detail: tr(`Bugün açılan: ${s.createdToday}`, `Created today: ${s.createdToday}`), valStyle: 6 },
+    { label: tr('Ort. Tamamlanma Süresi (saat)', 'Avg Completion (hours)'), val: s.avgHours !== null ? s.avgHours : 0, detail: s.avgText, valStyle: 6 },
+    { label: tr('Medyan Tamamlanma Süresi (saat)', 'Median Completion (hours)'), val: s.medianHours !== null ? s.medianHours : 0, detail: s.medianText, valStyle: 6 },
+    { label: tr('24 Saat İçinde Tamamlanan', 'Completed Within 24h'), val: s.sameDayCount, detail: `%${s.sameDayRate}`, valStyle: 6 }
+  ];
+
+  kpiRows.forEach(k => {
+    rows.push({
+      height: 21,
+      cells: [
+        { v: k.label, s: 0 },
+        { v: k.val, t: 'n', s: k.valStyle },
+        { v: k.detail, s: 11 }
+      ]
+    });
+  });
+
+  // Row 14: Spacer
+  rows.push({ height: 10, cells: [] });
+
+  // Row 15: Daily Performance Table Header (A15:D15)
+  const dailyHeaderRow = rows.length + 1;
+  rows.push({
+    height: 24,
+    cells: [
+      { v: tr('Tarih (Son 14 Gün)', 'Date (Last 14d)'), s: 3 },
+      { v: tr('Açılan', 'Created'), s: 3 },
+      { v: tr('Tamamlanan', 'Completed'), s: 3 },
+      { v: tr('Net Değişim', 'Net'), s: 3 }
+    ]
+  });
+
+  const dailyStartRow = rows.length + 1;
+  perf.dailySeries.forEach(d => {
+    rows.push({
+      height: 20,
+      cells: [
+        { v: d.label, s: 6 },
+        { v: d.created, t: 'n', s: 6 },
+        { v: d.completed, t: 'n', s: d.completed > 0 ? 7 : 6 },
+        { v: d.net, t: 'n', s: d.net > 0 ? 7 : 6 }
+      ]
+    });
+  });
+  const dailyEndRow = rows.length;
+
+  // Spacer
+  rows.push({ height: 10, cells: [] });
+
+  // Speed Distribution Table
+  rows.push({
+    height: 24,
+    cells: [
+      { v: tr('Tamamlanma Hızı Aralığı', 'Turnaround Time Bucket'), s: 3 },
+      { v: tr('Görev Sayısı', 'Task Count'), s: 3 }
+    ]
+  });
+  const speedStartRow = rows.length + 1;
+  perf.speedBuckets.forEach(b => {
+    rows.push({
+      height: 20,
+      cells: [
+        { v: b.label, s: 0 },
+        { v: b.count, t: 'n', s: 6 }
+      ]
+    });
+  });
+  const speedEndRow = rows.length;
+
+  // Spacer
+  rows.push({ height: 10, cells: [] });
+
+  // Frame Breakdown Table
+  const frameHeaderRow = rows.length + 1;
+  rows.push({
+    height: 24,
+    cells: [
+      { v: tr('Görev Listesi Bazlı Performans', 'List Frame'), s: 3 },
+      { v: tr('Açık', 'Open'), s: 3 },
+      { v: tr('Tamamlanan', 'Completed'), s: 3 },
+      { v: tr('Tamamlanma %', 'Rate %'), s: 3 },
+      { v: tr('Ort. Süre', 'Avg Time'), s: 3 }
+    ]
+  });
+  const frameStartRow = rows.length + 1;
+  if (perf.byFrame.length === 0) {
+    rows.push({
+      height: 22,
+      cells: [
+        { v: tr('Görev listesi bulunmuyor.', 'No task lists.'), s: 11 },
+        { v: '', s: 11 }, { v: '', s: 11 }, { v: '', s: 11 }, { v: '', s: 11 }
+      ]
+    });
+  } else {
+    perf.byFrame.forEach(f => {
+      rows.push({
+        height: 21,
+        cells: [
+          { v: f.title, s: 0 },
+          { v: f.open, t: 'n', s: 6 },
+          { v: f.completed, t: 'n', s: 7 },
+          { v: f.completionRate, t: 'n', s: 6 },
+          { v: f.avgText, s: 6 }
+        ]
+      });
+    });
+  }
+  const frameEndRow = rows.length;
+
+  // Tag Breakdown Table (if tags exist)
+  if (perf.byTag.length > 0) {
+    rows.push({ height: 10, cells: [] });
+    rows.push({
+      height: 24,
+      cells: [
+        { v: tr('Etiket Bazlı Performans', 'Tag'), s: 3 },
+        { v: tr('Açık', 'Open'), s: 3 },
+        { v: tr('Tamamlanan', 'Completed'), s: 3 },
+        { v: tr('Tamamlanma %', 'Rate %'), s: 3 },
+        { v: tr('Ort. Süre', 'Avg Time'), s: 3 }
+      ]
+    });
+    perf.byTag.forEach(tg => {
+      rows.push({
+        height: 21,
+        cells: [
+          { v: tg.name, s: 0 },
+          { v: tg.open, t: 'n', s: 6 },
+          { v: tg.completed, t: 'n', s: 7 },
+          { v: tg.completionRate, t: 'n', s: 6 },
+          { v: tg.avgText, s: 6 }
+        ]
+      });
+    });
+  }
+
+  // Native Excel Charts placed neatly on Columns G..O (indices 6..14)
+  const charts = [
+    {
+      type: 'column',
+      title: tr('Son 14 Günlük Performans (Açılan vs Tamamlanan)', 'Last 14 Days Performance (Created vs Completed)'),
+      fromCol: 6,
+      fromRow: 3,
+      toCol: 15,
+      toRow: 17,
+      showValues: true,
+      categoriesRange: `$A$${dailyStartRow}:$A$${dailyEndRow}`,
+      categories: perf.dailySeries.map(d => d.label),
+      series: [
+        {
+          name: tr('Açılan', 'Created'),
+          nameRange: `$B$${dailyHeaderRow}`,
+          range: `$B$${dailyStartRow}:$B$${dailyEndRow}`,
+          values: perf.dailySeries.map(d => d.created),
+          color: '6366F1'
+        },
+        {
+          name: tr('Tamamlanan', 'Completed'),
+          nameRange: `$C$${dailyHeaderRow}`,
+          range: `$C$${dailyStartRow}:$C$${dailyEndRow}`,
+          values: perf.dailySeries.map(d => d.completed),
+          color: '10B981'
+        }
+      ]
+    },
+    {
+      type: 'doughnut',
+      title: tr('Genel Tamamlanma Durumu', 'Overall Completion Status'),
+      fromCol: 6,
+      fromRow: 18,
+      toCol: 10,
+      toRow: 31,
+      categoriesRange: '$A$6:$A$7',
+      categories: [tr('Tamamlanan Görev', 'Completed Tasks'), tr('Açık Görev', 'Open Tasks')],
+      series: [
+        {
+          name: tr('Durum', 'Status'),
+          range: '$B$6:$B$7',
+          values: [s.completed, s.open],
+          colors: ['10B981', 'F59E0B']
+        }
+      ]
+    },
+    {
+      type: 'column',
+      title: tr('Tamamlanma Hızı Dağılımı', 'Completion Turnaround Speed'),
+      fromCol: 10,
+      fromRow: 18,
+      toCol: 15,
+      toRow: 31,
+      showValues: true,
+      categoriesRange: `$A$${speedStartRow}:$A$${speedEndRow}`,
+      categories: perf.speedBuckets.map(b => b.label),
+      series: [
+        {
+          name: tr('Tamamlanan Görev Sayısı', 'Completed Count'),
+          range: `$B$${speedStartRow}:$B$${speedEndRow}`,
+          values: perf.speedBuckets.map(b => b.count),
+          color: '06B6D4'
+        }
+      ]
+    }
+  ];
+
+  if (perf.byFrame.length > 0) {
+    charts.push({
+      type: 'bar',
+      stacked: true,
+      title: tr('Liste Bazlı Performans (Tamamlanan vs Açık)', 'Performance by Task List (Completed vs Open)'),
+      fromCol: 6,
+      fromRow: 32,
+      toCol: 15,
+      toRow: 47,
+      showValues: true,
+      categoriesRange: `$A$${frameStartRow}:$A$${frameEndRow}`,
+      categories: perf.byFrame.map(f => f.title),
+      series: [
+        {
+          name: tr('Tamamlanan', 'Completed'),
+          nameRange: `$C$${frameHeaderRow}`,
+          range: `$C$${frameStartRow}:$C$${frameEndRow}`,
+          values: perf.byFrame.map(f => f.completed),
+          color: '10B981'
+        },
+        {
+          name: tr('Açık', 'Open'),
+          nameRange: `$B$${frameHeaderRow}`,
+          range: `$B$${frameStartRow}:$B$${frameEndRow}`,
+          values: perf.byFrame.map(f => f.open),
+          color: 'F59E0B'
+        }
+      ]
+    });
+  }
+
+  return {
+    name: tr('Performans', 'Performance'),
+    columns: [
+      { width: 32 }, // A
+      { width: 13 }, // B
+      { width: 18 }, // C
+      { width: 15 }, // D
+      { width: 15 }, // E
+      { width: 3 },  // F (spacer)
+      { width: 11 }, { width: 11 }, { width: 11 }, { width: 11 }, { width: 11 },
+      { width: 11 }, { width: 11 }, { width: 11 }, { width: 11 } // G..O chart canvas
+    ],
+    rows,
+    merges,
+    freezeRow: 2,
+    charts
+  };
+}
+
+// GET /:id/performance — Aktif sayfanın görev tamamlama performans metriklerini JSON döner
+pagesRouter.get('/:id/performance', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const lang = req.query.lang === 'tr'
+      ? 'tr'
+      : (req.query.lang === 'en' ? 'en' : (req.lang === 'en' ? 'en' : 'tr'));
+    const tz = typeof req.query.tz === 'string' ? req.query.tz.trim() : '';
+    const tzOffsetMin = Number.isFinite(Number(req.query.tzOffset)) ? Number(req.query.tzOffset) : 0;
+    const days = Number(req.query.days) || 14;
+
+    const page = queryOne('SELECT * FROM pages WHERE id = ? AND user_id = ?', req.params.id, userId);
+    if (!page) {
+      return res.status(404).json({ success: false, error: req.t('Sayfa bulunamadı.', 'Page not found.') });
+    }
+
+    const blocks = queryAll(
+      'SELECT * FROM blocks WHERE page_id = ? AND user_id = ? ORDER BY position ASC, id ASC',
+      page.id,
+      userId
+    );
+    const allBlockTasks = [];
+    for (const block of blocks) {
+      if (block.type === 'list') {
+        block.tasks = queryAll('SELECT * FROM tasks WHERE block_id = ? AND user_id = ?', block.id, userId);
+        allBlockTasks.push(...block.tasks);
+      } else {
+        block.tasks = [];
+      }
+    }
+    attachTagsToTasks(allBlockTasks);
+
+    const performance = computePagePerformance(blocks, { tz, tzOffsetMin, lang, days });
+    return res.json({ success: true, page: { id: page.id, title: page.title }, performance });
+  } catch (err) {
+    console.error('Page performance error:', err);
+    return res.status(500).json({ success: false, error: req.t('Performans raporu hesaplanamadı.', 'Could not compute page performance.') });
+  }
+});
+
+// GET /:id/export/excel — Aktif sayfanın Performans + tüm çerçevelerini ayrı Excel sekmeleri olarak .xlsx raporu üretir
 pagesRouter.get('/:id/export/excel', (req, res) => {
   try {
     const userId = req.user.id;
@@ -426,7 +761,9 @@ pagesRouter.get('/:id/export/excel', (req, res) => {
       };
     });
 
-    const xlsxBuffer = buildWorkbookXlsx(sheets);
+    const performance = computePagePerformance(blocks, { tz, tzOffsetMin, lang, days: 14 });
+    const performanceSheet = buildPerformanceSheet(pageTitle, nowFormatted, performance, lang);
+    const xlsxBuffer = buildWorkbookXlsx([performanceSheet, ...sheets]);
     const dateStamp = new Date().toISOString().slice(0, 10);
     const safeSlug = pageTitle
       .replace(/[\\/:*?"<>|]+/g, '')
