@@ -4230,3 +4230,57 @@ body.task-dragging * {
   .app-header .header-actions { margin-left: auto; }
   .app-header .lang-btn { padding: 6px 7px; }
 }
+
+/* ==========================================================================
+   MOBİL DÜZENLEME (telefon, ≤ 640px)
+   - Üst çubuk iki satıra bölünür: 1) menü + arama, 2) işlem düğmeleri
+   - Bildirimler (toast) altta, küçük ve en fazla 2 adet
+   - Sayfa yatayda taşmaz
+   ========================================================================== */
+@media (max-width: 640px) {
+  body { overflow-x: clip; }
+
+  .app-screen.pages-mode .header-container {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding: 6px 10px;
+  }
+  .app-header .header-left { flex: 0 0 auto; order: 1; }
+  .app-header .header-search-wrap { order: 2; flex: 1 1 0; min-width: 0; margin: 0 0 0 8px; }
+  .app-header .header-actions {
+    order: 3;
+    flex: 1 1 100%;
+    margin-left: 0;
+    justify-content: space-between;
+    gap: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .app-header .header-actions::-webkit-scrollbar { display: none; }
+  .app-header .header-actions > * { flex-shrink: 0; }
+  .app-header .header-actions .btn-icon { padding: 5px; }
+  .app-header .header-add-btn { padding: 6px 8px; }
+  .app-header .density-toggle-btn { padding: 6px; }
+  .app-header .lang-btn { padding: 6px 6px; }
+  .app-header #logout-btn { padding: 6px 7px; }
+  .app-header #header-add-frames { gap: 4px; }
+
+  /* Sol menü, iki satırlı üst çubuğun altından başlasın */
+  .pages-view.sidebar-layout .pages-sidebar { top: 90px; left: 8px; width: min(300px, calc(100vw - 16px)); }
+
+  /* Bildirimler: altta, kompakt, en yeni 2 tanesi */
+  .toast-container {
+    top: auto;
+    bottom: 14px;
+    left: 12px;
+    right: 12px;
+    max-width: none;
+    gap: 6px;
+  }
+  .toast { padding: 8px 12px; font-size: 0.8rem; gap: 8px; width: 100%; }
+  .toast:nth-last-child(n+3) { display: none; }
+
+  /* Etiket çubuğu ve tuval */
+  .tag-filter-bar { gap: 6px; }
+  .pages-view.sidebar-layout .blocks-list { min-height: max(420px, calc(100vh - 180px)); }
+}
