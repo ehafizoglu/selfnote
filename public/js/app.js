@@ -138,6 +138,16 @@ document.addEventListener('DOMContentLoaded', () => {
     loginUsernameInput.focus();
   }
 
+  // Çevrimiçi durumunu göstermek için açık sekmeden dakikada bir sunucuya haber verir
+  let heartbeatTimer = null;
+  function startHeartbeat() {
+    if (heartbeatTimer) return;
+    heartbeatTimer = setInterval(() => {
+      if (document.hidden || !API.getToken()) return;
+      API.getMe().catch(() => {});
+    }, 60000);
+  }
+
   function showAppScreen(detail = {}) {
     authScreen.classList.add('hidden');
     appScreen.classList.remove('hidden');
@@ -146,7 +156,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const name = state.user.display_name || state.user.username;
       userDisplayName.textContent = name;
       userAvatar.textContent = name.charAt(0).toUpperCase();
+      const adminLink = document.getElementById('admin-link');
+      if (adminLink) adminLink.classList.toggle('hidden', !state.user.is_admin);
     }
+    startHeartbeat();
 
     // Pages modülünü haberdar et (giriş başarılı)
     window.dispatchEvent(new CustomEvent('auth:success', { detail }));

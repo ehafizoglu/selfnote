@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>SelfNote — Yönetim Paneli</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body class="admin-body">
+  <header class="adm-header">
+    <div class="adm-header-in">
+      <div class="adm-title">
+        <a class="adm-back" href="/" title="Uygulamaya dön">←</a>
+        <h1>Yönetim Paneli</h1>
+      </div>
+      <div class="adm-header-actions">
+        <span id="adm-updated" class="adm-muted"></span>
+        <button id="adm-refresh" class="adm-btn" type="button">Yenile</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="adm-main">
+    <div id="adm-gate" class="adm-gate hidden"></div>
+
+    <div id="adm-content" class="hidden">
+      <section class="adm-kpis" id="adm-kpis" aria-label="Özet"></section>
+
+      <section class="adm-card">
+        <div class="adm-card-head">
+          <h2>Günlük kayıt sayısı <span class="adm-muted">son 30 gün</span></h2>
+          <button id="adm-table-toggle" class="adm-link" type="button">Tablo olarak göster</button>
+        </div>
+        <div id="adm-chart" class="adm-chart"></div>
+        <div id="adm-chart-table" class="adm-chart-table hidden"></div>
+      </section>
+
+      <section class="adm-card">
+        <div class="adm-card-head">
+          <h2>Kullanıcılar <span id="adm-count" class="adm-muted"></span></h2>
+          <div class="adm-tools">
+            <input id="adm-search" class="adm-input" type="search" placeholder="Kullanıcı ara..." autocomplete="off">
+            <select id="adm-sort" class="adm-input">
+              <option value="seen">Son görülme</option>
+              <option value="created">Kayıt tarihi</option>
+              <option value="pages">Sayfa sayısı</option>
+              <option value="tasks">Görev sayısı</option>
+              <option value="logins">Giriş sayısı</option>
+              <option value="name">Ada göre</option>
+            </select>
+          </div>
+        </div>
+        <div class="adm-table-wrap">
+          <table class="adm-table" id="adm-users">
+            <thead>
+              <tr>
+                <th>Kullanıcı</th>
+                <th>Son görülme</th>
+                <th>Kayıt</th>
+                <th class="num">Giriş</th>
+                <th class="num">Sayfa</th>
+                <th class="num">Çerçeve</th>
+                <th class="num">Görev</th>
+                <th class="num">Etiket</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="adm-tip" class="adm-tip hidden" role="status"></div>
+
+  <div id="adm-modal" class="adm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="adm-modal-title">
+    <div class="adm-modal-box">
+      <h3 id="adm-modal-title">Şifre belirle</h3>
+      <p id="adm-modal-user" class="adm-muted"></p>
+      <label class="adm-label" for="adm-newpass">Yeni şifre (en az 6 karakter)</label>
+      <div class="adm-row">
+        <input id="adm-newpass" class="adm-input grow" type="text" autocomplete="off" spellcheck="false">
+        <button id="adm-gen" class="adm-btn" type="button">Rastgele</button>
+        <button id="adm-copy" class="adm-btn" type="button">Kopyala</button>
+      </div>
+      <p class="adm-note">Kaydedince bu kullanıcının açık oturumları kapanır; yeni şifreyle tekrar giriş yapması gerekir.</p>
+      <p id="adm-modal-msg" class="adm-msg hidden"></p>
+      <div class="adm-row end">
+        <button id="adm-cancel" class="adm-btn" type="button">Vazgeç</button>
+        <button id="adm-save" class="adm-btn primary" type="button">Şifreyi kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/admin.js"></script>
+</body>
+</html>

@@ -254,6 +254,29 @@ try {
   console.error('[DB] Index oluşturma hatası:', err.message);
 }
 
+// Migration: yönetici paneli için kullanıcı etkinlik alanları
+try {
+  const userInfo = db.prepare(`PRAGMA table_info(users)`).all();
+  if (!userInfo.some(col => col.name === 'last_seen_at')) {
+    db.exec(`ALTER TABLE users ADD COLUMN last_seen_at DATETIME`);
+    console.log('[DB] Migration: users.last_seen_at kolonu eklendi.');
+  }
+  if (!userInfo.some(col => col.name === 'last_login_at')) {
+    db.exec(`ALTER TABLE users ADD COLUMN last_login_at DATETIME`);
+    console.log('[DB] Migration: users.last_login_at kolonu eklendi.');
+  }
+  if (!userInfo.some(col => col.name === 'login_count')) {
+    db.exec(`ALTER TABLE users ADD COLUMN login_count INTEGER DEFAULT 0`);
+    console.log('[DB] Migration: users.login_count kolonu eklendi.');
+  }
+  if (!userInfo.some(col => col.name === 'pwd_changed_at')) {
+    db.exec(`ALTER TABLE users ADD COLUMN pwd_changed_at INTEGER DEFAULT 0`);
+    console.log('[DB] Migration: users.pwd_changed_at kolonu eklendi.');
+  }
+} catch (err) {
+  console.error('[DB] Migration hatası:', err.message);
+}
+
 const stmtCache = new Map();
 
 function prepareCached(sql) {

@@ -22,6 +22,7 @@ const authRoutes = require('./routes/authRoutes');
 const taskRoutes = require('./routes/taskRoutes');
 const tagRoutes = require('./routes/tagRoutes');
 const { pagesRouter, blocksRouter } = require('./routes/pageRoutes');
+const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -198,6 +199,13 @@ app.use('/api/tasks', taskRoutes);
 app.use('/api/tags', tagRoutes);
 app.use('/api/pages', pagesRouter);
 app.use('/api/blocks', blocksRouter);
+app.use('/api/admin', adminRoutes);
+
+// Yönetim paneli (sayfa herkese açık HTML; veriler /api/admin ile korunur)
+app.get('/admin', (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.sendFile(path.join(__dirname, '..', 'public', 'admin.html'));
+});
 
 // Dynamic sitemap.xml (uses active host & HTTPS protocol behind reverse proxy)
 app.get('/sitemap.xml', (req, res) => {

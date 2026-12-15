@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { queryOne, queryAll, execute } = require('../db');
-const { authenticateToken, JWT_SECRET } = require('../middleware/auth');
+const { authenticateToken, isAdminUsername, JWT_SECRET } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -52,6 +52,7 @@ router.post('/register', async (req, res) => {
     );
 
     const newUserId = result.lastInsertRowid;
+    execute("UPDATE users SET last_login_at = datetime('now'), last_seen_at = datetime('now'), login_count = 1 WHERE id = ?", newUserId);
 
     // Create default categories
     const defaultCategories = [
@@ -86,7 +87,8 @@ router.post('/register', async (req, res) => {
     const user = {
       id: newUserId,
       username: cleanUsername,
-      display_name: displayName ? displayName.trim() : cleanUsername
+      display_name: displayName ? displayName.trim() : cleanUsername,
+      is_admin: isAdminUsername(cleanUsername)
     };
 
     const token = generateToken(user);
@@ -124,10 +126,13 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ success: false, error: 'Kullanıcı adı veya şifre hatalı.' });
     }
 
+    execute("UPDATE users SET last_login_at = datetime('now'), last_seen_at = datetime('now'), login_count = COALESCE(login_count, 0) + 1 WHERE id = ?", user.id);
+
     const userData = {
       id: user.id,
       username: user.username,
-      display_name: user.display_name || user.username
+      display_name: user.display_name || user.username,
+      is_admin: isAdminUsername(user.username)
     };
 
     const token = generateToken(userData);
@@ -156,6 +161,7 @@ router.get('/me', authenticateToken, (req, res) => {
       return res.status(404).json({ success: false, error: 'Kullanıcı bulunamadı.' });
     }
 
+    user.is_admin = isAdminUsername(user.username);
     return res.json({ success: true, user });
   } catch (err) {
     console.error('Me error:', err);

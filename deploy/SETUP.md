@@ -183,3 +183,22 @@ cp data/selfnote.db backup-$(date +%F).db
 | `'--experimental-sqlite'` yok | Node 22.12+ kurulu mu? `node -v` |
 | 502 Bad Gateway | Servis çalışmıyor: `sudo systemctl restart selfnote` |
 | Port çakışması `EADDRINUSE` | `PORT` değerini `.env`'den değiştirin, `sudo systemctl restart selfnote` |
+
+---
+
+## Yönetim Paneli (/admin)
+
+Kullanıcı bazlı rapor ve şifre belirleme sayfasıdır: `https://alanadiniz.com/admin`
+
+Yönetici olacak hesabın kullanıcı adını sunucudaki `.env` dosyasına yazın (virgülle birden fazla olabilir):
+
+```
+ADMIN_USERNAMES=kullaniciadiniz
+# İsteğe bağlı: günlük kayıt grafiği saat dilimi farkı (Türkiye için 3, varsayılan 3)
+ADMIN_TZ_OFFSET=3
+```
+
+Ardından servisi yeniden başlatın: `sudo systemctl restart selfnote`
+
+`ADMIN_USERNAMES` boşsa kimse yönetici olamaz. Yönetici bir kullanıcının şifresini belirlediğinde
+o kullanıcının açık oturumları kapanır ve yeni şifreyle tekrar giriş yapması gerekir.
