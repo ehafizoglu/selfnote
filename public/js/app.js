@@ -111,6 +111,7 @@ document.addEventListener('DOMContentLoaded', () => {
     syncDensityUI();
     document.querySelectorAll('.lang-btn').forEach(b => b.addEventListener('click', () => switchLanguage(b.dataset.lang)));
     setupEventListeners();
+    setupUserMenu();
 
     const token = API.getToken();
     if (!token) {
@@ -148,6 +149,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 60000);
   }
 
+  // Hesap menüsü: masaüstünde üzerine gelince, dokunmatikte tıklayınca açılır
+  function setupUserMenu() {
+    const menu = document.getElementById('user-menu');
+    const btn = document.getElementById('user-profile-btn');
+    if (!menu || !btn) return;
+    const setOpen = (open) => { menu.classList.toggle('open', open); btn.setAttribute('aria-expanded', String(open)); };
+    btn.addEventListener('click', (e) => { e.stopPropagation(); setOpen(!menu.classList.contains('open')); });
+    btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!menu.classList.contains('open')); } });
+    document.addEventListener('click', (e) => { if (!menu.contains(e.target)) setOpen(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+    const out = document.getElementById('um-logout');
+    if (out) out.addEventListener('click', () => { setOpen(false); document.getElementById('logout-btn').click(); });
+  }
+
   function showAppScreen(detail = {}) {
     authScreen.classList.add('hidden');
     appScreen.classList.remove('hidden');
@@ -158,6 +173,12 @@ document.addEventListener('DOMContentLoaded', () => {
       userAvatar.textContent = name.charAt(0).toUpperCase();
       const adminLink = document.getElementById('admin-link');
       if (adminLink) adminLink.classList.toggle('hidden', !state.user.is_admin);
+      const umName = document.getElementById('um-display-name');
+      const umUser = document.getElementById('um-username');
+      if (umName) umName.textContent = name;
+      if (umUser) umUser.textContent = '@' + state.user.username;
+      const profileBtn = document.getElementById('user-profile-btn');
+      if (profileBtn) profileBtn.title = '@' + state.user.username;
     }
     startHeartbeat();
 

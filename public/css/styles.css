@@ -4223,7 +4223,7 @@ body.task-dragging * {
 }
 .auth-lang { display: flex; width: max-content; margin: 0 auto 14px; }
 @media (max-width: 640px) {
-  .app-header .user-profile, .app-header #logout-btn span { display: none; }
+  .app-header #logout-btn span { display: none; }
   .app-header .header-search-wrap { min-width: 0; flex: 1 1 0; margin: 0 4px; overflow: hidden; }
   .app-header .header-search-input { width: 100%; min-width: 0; padding-right: 8px; }
   .app-header #logout-btn { padding: 7px 9px; }
@@ -4283,4 +4283,44 @@ body.task-dragging * {
   /* Etiket çubuğu ve tuval */
   .tag-filter-bar { gap: 6px; }
   .pages-view.sidebar-layout .blocks-list { min-height: max(420px, calc(100vh - 180px)); }
+}
+
+/* ==========================================================================
+   HESAP MENÜSÜ (ad soyada gelince / dokununca: kullanıcı adı, yönetim paneli, çıkış)
+   ========================================================================== */
+.user-menu { position: relative; flex-shrink: 0; }
+.user-profile { cursor: pointer; }
+.user-profile:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.user-menu-pop {
+  display: none;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  padding-top: 8px;           /* fare ile geçişte menü kapanmasın diye görünmez köprü */
+  min-width: 220px;
+  z-index: 400;
+}
+.user-menu-pop > * { background: var(--bg-modal); border-left: 1px solid var(--border-color); border-right: 1px solid var(--border-color); }
+.um-card { border-top: 1px solid var(--border-color); border-radius: 12px 12px 0 0; padding: 12px 14px 10px; box-shadow: var(--shadow-lg); }
+.um-name { font-weight: 800; font-size: 0.95rem; color: var(--text-primary); overflow-wrap: anywhere; }
+.um-user { font-size: 0.8rem; color: var(--text-muted); margin-top: 2px; overflow-wrap: anywhere; }
+.um-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 10px 14px; border: 0; border-top: 1px solid var(--border-color);
+  font: 600 0.88rem var(--font-family); color: var(--text-primary);
+  text-align: left; text-decoration: none; cursor: pointer;
+}
+.um-item:hover { background: var(--bg-card-hover); color: var(--primary); }
+.um-item:last-child { border-bottom: 1px solid var(--border-color); border-radius: 0 0 12px 12px; box-shadow: var(--shadow-lg); }
+.um-logout { display: none; }
+.user-menu.open .user-menu-pop { display: block; }
+@media (hover: hover) {
+  .user-menu:hover .user-menu-pop { display: block; }
+}
+@media (max-width: 640px) {
+  /* Telefonda ad gizli, yalnız avatar; çıkış düğmesi menüye taşınır */
+  .app-header .user-profile { padding: 3px; }
+  .app-header #logout-btn { display: none; }
+  .um-logout { display: flex; }
+  .user-menu-pop { position: fixed; top: 86px; right: 10px; padding-top: 0; min-width: 220px; }
 }

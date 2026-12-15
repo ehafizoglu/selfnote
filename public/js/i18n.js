@@ -131,6 +131,7 @@ const I18N = (() => {
   "En az 6 karakter": "At least 6 characters",
   "Örn: Eren": "e.g. Alex",
   "Yönetim Paneli": "Admin Panel",
+  "Hesap menüsü": "Account menu",
   "Çıkış": "Sign out",
   "Çıkış Yap": "Sign out",
   "Kullanıcı": "User"
