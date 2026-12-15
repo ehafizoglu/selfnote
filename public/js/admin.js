@@ -145,7 +145,7 @@
         <td class="num" title="${u.note_frames} not · ${u.list_frames} liste">${nf.format(u.note_frames + u.list_frames)}</td>
         <td class="num" title="${u.tasks_completed} tamamlandı">${nf.format(u.tasks_completed)} / ${nf.format(u.tasks)}</td>
         <td class="num">${nf.format(u.tags)}</td>
-        <td><button class="adm-btn small" data-pw="${u.id}" type="button"><span class="long">Şifre belirle</span><span class="short">Şifre</span></button></td>
+        <td><div class="adm-actions"><button class="adm-btn small" data-pw="${u.id}" type="button"><span class="long">Şifre belirle</span><span class="short">Şifre</span></button>${u.is_admin ? '' : `<button class="adm-btn small danger-outline" data-del="${u.id}" type="button">Sil</button>`}</div></td>
       </tr>`;
     }).join('');
   }
@@ -196,6 +196,35 @@
     }
   }
 
+  /* ---------- Kullanıcı silme ---------- */
+  let delTarget = null;
+  function openDelete(u) {
+    delTarget = u;
+    $('adm-del-user').textContent = `Kullanıcı: ${u.username}` + (u.display_name && u.display_name.toLowerCase() !== u.username.toLowerCase() ? ` (${u.display_name})` : '');
+    $('adm-del-name').textContent = u.username;
+    $('adm-del-list').textContent = `Hesapla birlikte ${nf.format(u.pages)} sayfa, ${nf.format(u.note_frames + u.list_frames)} çerçeve, ${nf.format(u.tasks)} görev (ve notları) ve ${nf.format(u.tags)} etiket kalıcı olarak silinir. Kullanıcının oturumu da hemen kapanır.`;
+    $('adm-del-confirm').value = '';
+    $('adm-del-go').disabled = true;
+    const m = $('adm-del-msg'); m.className = 'adm-msg hidden'; m.textContent = '';
+    $('adm-del-modal').classList.remove('hidden');
+    $('adm-del-confirm').focus();
+  }
+  const closeDelete = () => { $('adm-del-modal').classList.add('hidden'); delTarget = null; };
+  async function doDelete() {
+    if (!delTarget) return;
+    const m = $('adm-del-msg');
+    $('adm-del-go').disabled = true;
+    try {
+      const r = await api(`/api/admin/users/${delTarget.id}`, { method: 'DELETE', body: JSON.stringify({ confirmUsername: $('adm-del-confirm').value }) });
+      m.className = 'adm-msg ok'; m.textContent = r.message;
+      $('adm-del-cancel').textContent = 'Kapat';
+      delTarget = null;
+      load();
+    } catch (err) {
+      m.className = 'adm-msg err'; m.textContent = err.message; $('adm-del-go').disabled = false;
+    }
+  }
+
   /* ---------- Olaylar ---------- */
   $('adm-refresh').addEventListener('click', load);
   $('adm-search').addEventListener('input', renderUsers);
@@ -209,6 +238,17 @@
     const b = e.target.closest('[data-pw]'); if (!b) return;
     const u = users.find((x) => x.id === Number(b.dataset.pw)); if (u) openModal(u);
   });
+  document.querySelector('#adm-users tbody').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-del]'); if (!b) return;
+    const u = users.find((x) => x.id === Number(b.dataset.del)); if (u) openDelete(u);
+  });
+  $('adm-del-confirm').addEventListener('input', () => {
+    $('adm-del-go').disabled = !delTarget || $('adm-del-confirm').value.trim().toLowerCase() !== delTarget.username.toLowerCase();
+  });
+  $('adm-del-confirm').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('adm-del-go').disabled) doDelete(); });
+  $('adm-del-go').addEventListener('click', doDelete);
+  $('adm-del-cancel').addEventListener('click', () => { $('adm-del-cancel').textContent = 'Vazgeç'; closeDelete(); });
+  $('adm-del-modal').addEventListener('click', (e) => { if (e.target === $('adm-del-modal')) closeDelete(); });
   $('adm-gen').addEventListener('click', () => { $('adm-newpass').value = genPassword(); });
   $('adm-copy').addEventListener('click', async () => {
     const v = $('adm-newpass').value; if (!v) return;
@@ -220,8 +260,8 @@
   $('adm-save').addEventListener('click', savePassword);
   $('adm-newpass').addEventListener('keydown', (e) => { if (e.key === 'Enter') savePassword(); });
   $('adm-modal').addEventListener('click', (e) => { if (e.target === $('adm-modal')) closeModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal(); closeDelete(); } });
 
   if (!localStorage.getItem(TOKEN_KEY)) showGate('Oturum gerekli', 'Önce uygulamada yönetici hesabınızla giriş yapın, sonra bu sayfaya dönün.', '/', 'Giriş yap');
-  else { load(); setInterval(() => { if (!document.hidden && target === null) load(); }, 30000); }
+  else { load(); setInterval(() => { if (!document.hidden && target === null && delTarget === null) load(); }, 30000); }
 })();

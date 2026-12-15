@@ -18,6 +18,14 @@
 .adm-btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 .adm-btn.primary:hover { background: var(--primary-hover); }
 .adm-btn:disabled { opacity: 0.6; cursor: default; }
+.adm-btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.adm-btn.danger:hover { filter: brightness(1.1); border-color: var(--danger); }
+.adm-btn.danger-outline { color: var(--danger); }
+.adm-btn.danger-outline:hover { border-color: var(--danger); background: var(--danger-bg); }
+.adm-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.adm-danger-text { color: var(--danger); }
+.adm-warn { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--danger-bg); border: 1px solid rgba(239, 68, 68, 0.35); font-size: 0.85rem; line-height: 1.5; }
+.adm-warn strong { display: block; color: var(--danger); margin-bottom: 2px; }
 .adm-btn.small { padding: 5px 10px; font-size: 0.78rem; }
 .adm-btn .short { display: none; }
 .adm-link { background: none; border: 0; color: var(--primary); font: 600 0.82rem var(--font-family); cursor: pointer; padding: 4px 0; }
@@ -97,10 +105,11 @@
   .adm-tools { width: 100%; }
   .adm-tools .adm-input { flex: 1 1 0; }
   .adm-row { flex-wrap: wrap; }
-  /* Telefonda tabloyu sadeleştir: Kayıt, Giriş, Çerçeve ve Etiket sütunları gizlenir */
+  /* Telefonda tabloyu sadeleştir: Kayıt, Giriş, Çerçeve, Görev ve Etiket sütunları gizlenir */
   #adm-users th:nth-child(3), #adm-users td:nth-child(3),
   #adm-users th:nth-child(4), #adm-users td:nth-child(4),
   #adm-users th:nth-child(6), #adm-users td:nth-child(6),
+  #adm-users th:nth-child(7), #adm-users td:nth-child(7),
   #adm-users th:nth-child(8), #adm-users td:nth-child(8),
   #adm-users .adm-disp { display: none; }
   .adm-table th, .adm-table td { padding: 9px 4px; }

@@ -95,6 +95,24 @@
     </div>
   </div>
 
+  <div id="adm-del-modal" class="adm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="adm-del-title">
+    <div class="adm-modal-box">
+      <h3 id="adm-del-title" class="adm-danger-text">Kullanıcıyı sil</h3>
+      <p id="adm-del-user" class="adm-muted"></p>
+      <div class="adm-warn">
+        <strong>Bu işlem geri alınamaz.</strong>
+        <span id="adm-del-list"></span>
+      </div>
+      <label class="adm-label" for="adm-del-confirm">Onaylamak için kullanıcı adını yazın: <b id="adm-del-name"></b></label>
+      <input id="adm-del-confirm" class="adm-input" type="text" autocomplete="off" spellcheck="false" style="width:100%">
+      <p id="adm-del-msg" class="adm-msg hidden"></p>
+      <div class="adm-row end">
+        <button id="adm-del-cancel" class="adm-btn" type="button">Vazgeç</button>
+        <button id="adm-del-go" class="adm-btn danger" type="button" disabled>Kalıcı olarak sil</button>
+      </div>
+    </div>
+  </div>
+
   <script src="/js/admin.js"></script>
 </body>
 </html>

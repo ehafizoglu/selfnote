@@ -114,4 +114,48 @@ router.put('/users/:id/password', async (req, res) => {
   }
 });
 
+// DELETE /api/admin/users/:id  -> kullanıcıyı ve ona bağlı HER ŞEYİ kalıcı olarak siler
+// (sayfalar, çerçeveler, görevler, görev notları, etiketler, kategoriler; veritabanı CASCADE ile temizler)
+router.delete('/users/:id', (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { confirmUsername } = req.body || {};
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ success: false, error: 'Geçersiz kullanıcı.' });
+    }
+    const user = queryOne('SELECT id, username FROM users WHERE id = ?', id);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Kullanıcı bulunamadı.' });
+    }
+    if (user.id === req.user.id) {
+      return res.status(400).json({ success: false, error: 'Kendi hesabınızı silemezsiniz.' });
+    }
+    if (isAdminUsername(user.username)) {
+      return res.status(400).json({ success: false, error: 'Yönetici hesapları panelden silinemez.' });
+    }
+    if (typeof confirmUsername !== 'string' || confirmUsername.trim().toLowerCase() !== String(user.username).toLowerCase()) {
+      return res.status(400).json({ success: false, error: 'Onay için kullanıcı adı doğru yazılmalıdır.' });
+    }
+
+    const n = (sql) => Number((queryOne(sql, id) || {}).n || 0);
+    const removed = {
+      pages: n('SELECT COUNT(*) AS n FROM pages WHERE user_id = ?'),
+      frames: n('SELECT COUNT(*) AS n FROM blocks WHERE user_id = ?'),
+      tasks: n('SELECT COUNT(*) AS n FROM tasks WHERE user_id = ?'),
+      task_notes: n('SELECT COUNT(*) AS n FROM task_notes WHERE user_id = ?'),
+      tags: n('SELECT COUNT(*) AS n FROM tags WHERE user_id = ?')
+    };
+
+    const result = execute('DELETE FROM users WHERE id = ?', id);
+    if (!result.changes) {
+      return res.status(500).json({ success: false, error: 'Kullanıcı silinemedi.' });
+    }
+    console.log(`[ADMIN] ${req.user.username} -> "${user.username}" kullanıcısını ve tüm verisini sildi:`, JSON.stringify(removed));
+    return res.json({ success: true, message: `"${user.username}" ve bağlı tüm verisi silindi.`, username: user.username, removed });
+  } catch (err) {
+    console.error('Admin delete user error:', err);
+    return res.status(500).json({ success: false, error: 'Kullanıcı silinemedi.' });
+  }
+});
+
 module.exports = router;
