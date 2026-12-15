@@ -18,9 +18,13 @@ try {
 
 const db = new DatabaseSync(dbPath);
 
-// Enable WAL mode & foreign keys
+// Enable WAL mode, faster safe sync & memory cache
 db.exec(`
   PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
+  PRAGMA temp_store = MEMORY;
+  PRAGMA cache_size = -16000;
+  PRAGMA busy_timeout = 5000;
   PRAGMA foreign_keys = ON;
 `);
 
@@ -122,6 +126,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_task_tags_tag_id ON task_tags(tag_id);
   CREATE INDEX IF NOT EXISTS idx_task_notes_task_id ON task_notes(task_id);
   CREATE INDEX IF NOT EXISTS idx_task_notes_user_id ON task_notes(user_id);
+  CREATE INDEX IF NOT EXISTS idx_task_notes_task_created ON task_notes(task_id, created_at DESC, id DESC);
 `);
 
 // Migration for older databases: link tasks to page blocks (nullable)
@@ -238,20 +243,40 @@ try {
   console.error('[DB] Migration hatası:', err.message);
 }
 
+// Composite indexes created after all column migrations
+try {
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_tasks_block_user ON tasks(block_id, user_id, is_completed, position);
+    CREATE INDEX IF NOT EXISTS idx_tasks_user_block ON tasks(user_id, block_id);
+    CREATE INDEX IF NOT EXISTS idx_blocks_page_user ON blocks(page_id, user_id, position);
+  `);
+} catch (err) {
+  console.error('[DB] Index oluşturma hatası:', err.message);
+}
+
+const stmtCache = new Map();
+
+function prepareCached(sql) {
+  let stmt = stmtCache.get(sql);
+  if (!stmt) {
+    if (stmtCache.size > 400) stmtCache.clear();
+    stmt = db.prepare(sql);
+    stmtCache.set(sql, stmt);
+  }
+  return stmt;
+}
+
 module.exports = {
   db,
-  // Helper wrappers
+  // Helper wrappers (prepared statement cached)
   queryOne(sql, ...params) {
-    const stmt = db.prepare(sql);
-    return stmt.get(...params);
+    return prepareCached(sql).get(...params);
   },
   queryAll(sql, ...params) {
-    const stmt = db.prepare(sql);
-    return stmt.all(...params);
+    return prepareCached(sql).all(...params);
   },
   execute(sql, ...params) {
-    const stmt = db.prepare(sql);
-    const result = stmt.run(...params);
+    const result = prepareCached(sql).run(...params);
     return {
       changes: result.changes,
       lastInsertRowid: Number(result.lastInsertRowid)

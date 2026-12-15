@@ -122,7 +122,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await API.getMe();
       if (data.user) {
         state.user = data.user;
-        showAppScreen();
+        showAppScreen({ sharedInit: true });
         await loadInitialData();
       } else {
         showAuthScreen();
@@ -138,7 +138,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loginUsernameInput.focus();
   }
 
-  function showAppScreen() {
+  function showAppScreen(detail = {}) {
     authScreen.classList.add('hidden');
     appScreen.classList.remove('hidden');
 
@@ -149,7 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Pages modülünü haberdar et (giriş başarılı)
-    window.dispatchEvent(new CustomEvent('auth:success'));
+    window.dispatchEvent(new CustomEvent('auth:success', { detail }));
   }
 
   // ==========================================
@@ -164,6 +164,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await API.getTags();
       state.tags = data.tags || [];
       renderModalTagSuggestions();
+      window.dispatchEvent(new CustomEvent('tags:updated', { detail: { tags: state.tags } }));
     } catch (err) {
       console.error('Etiketler alınamadı:', err);
     }
@@ -252,7 +253,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       // Sayfalar modülündeki çerçeve kategori seçicilerini de güncelle
-      window.dispatchEvent(new CustomEvent('categories:updated'));
+      window.dispatchEvent(new CustomEvent('categories:updated', { detail: { categories: state.categories } }));
     } catch (err) {
       console.error('Kategoriler alınamadı:', err);
     }

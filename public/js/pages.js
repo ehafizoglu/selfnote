@@ -220,17 +220,28 @@ const Pages = (() => {
       }, 200);
     });
 
-    window.addEventListener('auth:success', () => start());
+    window.addEventListener('auth:success', (e) => start(e && e.detail ? e.detail : {}));
     window.addEventListener('auth:logout', reset);
     window.addEventListener('auth:expired', reset);
     window.addEventListener('density:change', () => {
       if (!els || !els.blocksList) return;
-      els.blocksList.querySelectorAll('textarea.mini-task-input').forEach(autoGrowTaskInput);
+      autoGrowTaskInputsBatch(els.blocksList.querySelectorAll('textarea.mini-task-input'));
       updateCanvasHeight();
     });
 
-    // Yeni kategori eklendiğinde çerçeve kategori seçicilerini tazele
-    window.addEventListener('categories:updated', populateFrameCategorySelects);
+    // Yeni kategori / etiketler app.js tarafından yüklendiğinde tekrar istek atmadan senkronize et
+    window.addEventListener('categories:updated', (e) => {
+      if (e.detail && Array.isArray(e.detail.categories)) {
+        state.categories = e.detail.categories;
+      }
+      populateFrameCategorySelects();
+    });
+    window.addEventListener('tags:updated', (e) => {
+      if (e.detail && Array.isArray(e.detail.tags)) {
+        state.tags = e.detail.tags;
+        if (state.activeId && els && els.tagBarList) renderTagFilterBar();
+      }
+    });
     // Detaylı görev penceresinde görev oluşturulunca aktif sayfayı yeniden yükle
     window.addEventListener('pages:refresh', async () => {
       await loadUserTags();
@@ -253,11 +264,36 @@ const Pages = (() => {
     });
   }
 
-  async function start() {
+  async function start(options = {}) {
     try {
-      await Promise.all([loadFrameCategories(), loadUserTags()]);
-      await loadPages();
-      restoreActivePage();
+      const savedId = localStorage.getItem(ACTIVE_PAGE_KEY);
+      const tasks = [
+        loadPages(),
+        savedId ? API.getPage(savedId).catch(() => null) : Promise.resolve(null)
+      ];
+      if (!options.sharedInit) {
+        if (!state.categories.length) tasks.push(loadFrameCategories());
+        if (!state.tags.length) tasks.push(loadUserTags());
+      }
+
+      const [, prefetched] = await Promise.all(tasks);
+
+      if (state.pages.length === 0) {
+        showPagesEmpty();
+        return;
+      }
+
+      const targetPage = state.pages.find(p => p.id == savedId) || state.pages[0];
+      if (prefetched && prefetched.page && String(prefetched.page.id) === String(targetPage.id)) {
+        state.activeId = prefetched.page.id;
+        state.activePage = prefetched.page;
+        state.blocks = prefetched.blocks || [];
+        localStorage.setItem(ACTIVE_PAGE_KEY, String(prefetched.page.id));
+        renderTabs();
+        renderPage();
+      } else {
+        await selectPage(targetPage.id);
+      }
     } catch (err) {
       UI.showToast(err.message, 'error');
     }
@@ -539,7 +575,7 @@ const Pages = (() => {
   // Arama: Genel Sayfa Araması & Çerçeve İçi Arama
   // ==========================================
   function trLower(str) {
-    return String(str || '').toLocaleLowerCase(LOC());
+    return String(str || '').toLocaleLowerCase(LOC()).replace(/\u0307/g, '');
   }
 
   function getFrameSearch(blockId) {
@@ -560,16 +596,38 @@ const Pages = (() => {
     return tokens.every(tok => haystack.includes(tok));
   }
 
+  function foldWithIndexMap(str) {
+    const src = String(str || '');
+    const loc = LOC();
+    let folded = '';
+    const startMap = [];
+    const endMap = [];
+    for (let i = 0; i < src.length; i++) {
+      // 'İ' (U+0130) non-TR locale'de 'i\u0307' (2 karakter) olur ve setSelectionRange indekslerini kaydırır
+      let low = src[i].toLocaleLowerCase(loc).replace(/\u0307/g, '');
+      if (!low) low = src[i];
+      for (let k = 0; k < low.length; k++) {
+        folded += low[k];
+        startMap.push(i);
+        endMap.push(i + 1);
+      }
+    }
+    return { folded, startMap, endMap };
+  }
+
   function findNoteMatches(text, query) {
-    const q = trLower(query).trim();
+    const q = foldWithIndexMap(String(query || '').trim()).folded;
     if (!q) return [];
-    const hay = trLower(text);
+    const { folded, startMap, endMap } = foldWithIndexMap(text);
     const hits = [];
     let pos = 0;
-    while (pos <= hay.length - q.length) {
-      const idx = hay.indexOf(q, pos);
+    while (pos <= folded.length - q.length) {
+      const idx = folded.indexOf(q, pos);
       if (idx === -1) break;
-      hits.push({ start: idx, end: idx + q.length });
+      hits.push({
+        start: startMap[idx],
+        end: endMap[idx + q.length - 1]
+      });
       pos = idx + Math.max(1, q.length);
     }
     return hits;
@@ -579,6 +637,9 @@ const Pages = (() => {
     if (els.pageSearchInput) {
       els.pageSearchInput.addEventListener('input', () => {
         state.pageSearch = els.pageSearchInput.value;
+        Object.keys(state.frameSearch).forEach(k => {
+          state.frameSearch[k].matchIndex = -1;
+        });
         applySearchAndFilterToView();
       });
 
@@ -686,13 +747,37 @@ const Pages = (() => {
     const hit = hits[fs.matchIndex];
     updateNoteFrameSearchUI(frame, block);
 
-    // Textarea içinde eşleşen metni seç ve görünür alana kaydır
+    // Textarea içinde eşleşen metni seç ve sarılmış (wrapped) satırlar dahil görünür alana kaydır
     textarea.focus();
     textarea.setSelectionRange(hit.start, hit.end);
-    const textBefore = textarea.value.slice(0, hit.start);
-    const lineNum = textBefore.split('\n').length - 1;
-    const lineH = parseFloat(getComputedStyle(textarea).lineHeight) || 22;
-    textarea.scrollTop = Math.max(0, lineNum * lineH - textarea.clientHeight / 3);
+
+    const cs = getComputedStyle(textarea);
+    const mirror = document.createElement('div');
+    mirror.style.position = 'fixed';
+    mirror.style.visibility = 'hidden';
+    mirror.style.pointerEvents = 'none';
+    mirror.style.top = '-9999px';
+    mirror.style.left = '-9999px';
+    mirror.style.whiteSpace = 'pre-wrap';
+    mirror.style.wordBreak = cs.wordBreak;
+    mirror.style.overflowWrap = cs.overflowWrap;
+    mirror.style.boxSizing = cs.boxSizing;
+    mirror.style.width = `${textarea.clientWidth}px`;
+    mirror.style.padding = cs.padding;
+    mirror.style.fontFamily = cs.fontFamily;
+    mirror.style.fontSize = cs.fontSize;
+    mirror.style.fontWeight = cs.fontWeight;
+    mirror.style.fontStyle = cs.fontStyle;
+    mirror.style.lineHeight = cs.lineHeight;
+    mirror.style.letterSpacing = cs.letterSpacing;
+    mirror.textContent = textarea.value.slice(0, hit.start);
+    document.body.appendChild(mirror);
+    const caretBottom = mirror.scrollHeight;
+    mirror.remove();
+
+    const lineH = parseFloat(cs.lineHeight) || 22;
+    const caretTop = Math.max(0, caretBottom - lineH);
+    textarea.scrollTop = Math.max(0, caretTop - textarea.clientHeight / 3);
   }
 
   function updateGlobalSearchCounter() {
@@ -1526,12 +1611,14 @@ const Pages = (() => {
       return;
     }
 
+    const frag = document.createDocumentFragment();
     state.blocks.forEach((block, index) => {
-      els.blocksList.appendChild(createBlockFrame(block, index));
+      frag.appendChild(createBlockFrame(block, index));
     });
+    els.blocksList.appendChild(frag);
 
-    // Çerçeveler DOM'a girdikten sonra metin yüksekliklerini ölç (textarea otomatik büyüme)
-    els.blocksList.querySelectorAll('textarea.mini-task-input').forEach(autoGrowTaskInput);
+    // Tüm görev metin kutularını tek toplu ölçümle boyutlandır (layout thrashing yok)
+    autoGrowTaskInputsBatch(els.blocksList.querySelectorAll('textarea.mini-task-input'));
 
     updateCanvasHeight();
   }
@@ -1792,21 +1879,37 @@ const Pages = (() => {
       });
     }
 
-    container.querySelectorAll('textarea.mini-task-input').forEach(autoGrowTaskInput);
+    autoGrowTaskInputsBatch(container.querySelectorAll('textarea.mini-task-input'));
+  }
+
+  // Çok satırlı görev metinlerini tek geçişte ölçüp boyutlandırır (forced reflow fırtınasını önler)
+  function autoGrowTaskInputsBatch(elements) {
+    const list = [];
+    for (const el of (elements || [])) {
+      if (el && el.tagName === 'TEXTAREA' && el.isConnected) {
+        list.push(el);
+      }
+    }
+    if (list.length === 0) return;
+
+    for (const el of list) el.style.height = 'auto';
+    const heights = list.map(el => el.scrollHeight);
+    const maxH = 200;
+    for (let i = 0; i < list.length; i++) {
+      const h = heights[i];
+      if (h > maxH) {
+        list[i].style.height = `${maxH}px`;
+        list[i].style.overflowY = 'auto';
+      } else {
+        list[i].style.height = `${h}px`;
+        list[i].style.overflowY = 'hidden';
+      }
+    }
   }
 
   // Çok satırlı görev metni: yüksekliği içeriğe göre büyüt (taşan yazı alt satıra akar)
   function autoGrowTaskInput(el) {
-    if (!el || el.tagName !== 'TEXTAREA' || !el.isConnected) return;
-    el.style.height = 'auto';
-    const maxH = 200; // aşırı uzun metinlerde çerçeveyi şişirmeyesin → kaydırmalı
-    if (el.scrollHeight > maxH) {
-      el.style.height = `${maxH}px`;
-      el.style.overflowY = 'auto';
-    } else {
-      el.style.height = `${el.scrollHeight}px`;
-      el.style.overflowY = 'hidden';
-    }
+    autoGrowTaskInputsBatch([el]);
   }
 
   // Düz görev dizisini ağaç sırasına çevirir:
@@ -2690,7 +2793,7 @@ const Pages = (() => {
         : (block ? (block.height || null) : null);
 
       frame.classList.toggle('has-height', !!h);
-      frame.querySelectorAll('textarea.mini-task-input').forEach(autoGrowTaskInput);
+      autoGrowTaskInputsBatch(frame.querySelectorAll('textarea.mini-task-input'));
 
       if (block) {
         block.pos_x = left;
@@ -3490,17 +3593,35 @@ const Pages = (() => {
         return;
       }
 
-      // --- Mini görev: tik / sil ---
+      // --- Mini görev: tik / sil (anında yerel DOM güncellemesi; tüm sayfayı baştan indirmez) ---
       if (btn.dataset.action === 'toggle') {
         const row = btn.closest('.mini-task');
+        const taskId = row && row.dataset.id;
+        if (!taskId) return;
         try {
-          const res = await API.toggleTask(row.dataset.id);
-          if (res.task.is_completed) {
-            UI.showToast(`✔ ${L('Tamamlandı', 'Completed')}: ${UI.formatDate(res.task.completed_at)}`, 'success');
+          const res = await API.toggleTask(taskId);
+          const updated = res.task;
+          const block = state.blocks.find(b => b.id == frame.dataset.id);
+          const localTask = block && (block.tasks || []).find(t => String(t.id) === String(taskId));
+          if (localTask && updated) {
+            localTask.is_completed = updated.is_completed;
+            localTask.completed_at = updated.completed_at;
+            localTask.updated_at = updated.updated_at;
+            block.tasks.sort((a, b) => {
+              const ca = a.is_completed ? 1 : 0;
+              const cb = b.is_completed ? 1 : 0;
+              if (ca !== cb) return ca - cb;
+              return (Number(a.position) || 0) - (Number(b.position) || 0);
+            });
+          }
+          if (updated && updated.is_completed) {
+            UI.showToast(`✔ ${L('Tamamlandı', 'Completed')}: ${UI.formatDate(updated.completed_at)}`, 'success');
           } else {
             UI.showToast(L('Görev tekrar aktife alındı.', "Task is active again."), 'info');
           }
-          await selectPage(state.activeId); // tamamlananlar alta insin
+          renderTagFilterBar();
+          updateGlobalSearchCounter();
+          if (block) renderBlockTasksForFrame(frame, block);
         } catch (err) {
           UI.showToast(err.message, 'error');
         }
@@ -3530,6 +3651,13 @@ const Pages = (() => {
 
         try {
           await API.deleteTask(row.dataset.id);
+          if (block) {
+            const removedIds = new Set([String(row.dataset.id), ...children.map(ch => String(ch.id))]);
+            block.tasks = (block.tasks || []).filter(t => !removedIds.has(String(t.id)));
+          }
+          renderTagFilterBar();
+          updateGlobalSearchCounter();
+          if (block) renderBlockTasksForFrame(frame, block);
           UI.showToast(L(`Görev silindi.${children.length ? ` (${children.length} alt görevle)` : ''}`, `Task deleted.${children.length ? ` (with ${P(children.length, 'subtask')})` : ''}`), 'info', {
             action: task ? {
               label: L('↩ Geri Al', "↩ Undo"),
@@ -3588,7 +3716,6 @@ const Pages = (() => {
               }
             } : null
           });
-          await selectPage(state.activeId);
         } catch (err) {
           UI.showToast(err.message, 'error');
         }
@@ -4134,6 +4261,7 @@ const Pages = (() => {
     const prioSel = frame.querySelector('.add-prio-select');
     const category = (catSel && catSel.value) || 'Genel';
     const priority = (prioSel && prioSel.value) || 'medium';
+    const block = state.blocks.find(b => b.id == frame.dataset.id);
 
     try {
       let hadTags = false;
@@ -4141,22 +4269,32 @@ const Pages = (() => {
       for (let i = titles.length - 1; i >= 0; i--) {
         const parsed = extractInlineTags(titles[i]);
         if (parsed.tags.length) hadTags = true;
-        await API.createTask({
+        const res = await API.createTask({
           title: parsed.title,
           block_id: frame.dataset.id,
           category,
           priority,
           tags: parsed.tags
         });
+        if (block && res && res.task) {
+          if (!Array.isArray(block.tasks)) block.tasks = [];
+          block.tasks.unshift(res.task);
+        }
       }
 
       if (hadTags) await loadUserTags();
+      renderTagFilterBar();
+      updateGlobalSearchCounter();
+      if (block) {
+        renderBlockTasksForFrame(frame, block);
+      } else {
+        await selectPage(state.activeId);
+      }
       if (titles.length > 1) {
         UI.showToast(L(`${titles.length} görev listeye eklendi! ✨`, `${P(titles.length, 'task')} added! ✨`), 'success');
       } else {
         UI.showToast(L('Görev listeye eklendi! ✨', "Task added! ✨"), 'success');
       }
-      await selectPage(state.activeId); // sıralı liste için yeniden yükle
     } catch (err) {
       UI.showToast(err.message, 'error');
       await selectPage(state.activeId);

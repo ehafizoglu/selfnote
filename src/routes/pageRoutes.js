@@ -70,6 +70,36 @@ pagesRouter.post('/', (req, res) => {
   }
 });
 
+// Helper: load all tasks for list blocks in a single SQL query (eliminates N+1)
+function attachTasksToBlocks(blocks, userId, { includeNotes = true } = {}) {
+  const byBlock = new Map();
+  const listIds = [];
+  for (const b of blocks) {
+    b.tasks = [];
+    if (b.type === 'list') {
+      listIds.push(b.id);
+      byBlock.set(b.id, b.tasks);
+    }
+  }
+  if (listIds.length === 0) return blocks;
+
+  const placeholders = listIds.map(() => '?').join(',');
+  const allTasks = queryAll(
+    `SELECT * FROM tasks
+     WHERE user_id = ? AND block_id IN (${placeholders})
+     ORDER BY is_completed ASC, position ASC, created_at ASC, id ASC`,
+    userId,
+    ...listIds
+  );
+  for (const t of allTasks) {
+    const arr = byBlock.get(t.block_id);
+    if (arr) arr.push(t);
+  }
+  attachTagsToTasks(allTasks);
+  if (includeNotes) attachNotesToTasks(allTasks);
+  return blocks;
+}
+
 // GET /:id (page detail + ordered blocks with tasks)
 pagesRouter.get('/:id', (req, res) => {
   try {
@@ -85,23 +115,7 @@ pagesRouter.get('/:id', (req, res) => {
       userId
     );
 
-    const allBlockTasks = [];
-    for (const block of blocks) {
-      if (block.type === 'list') {
-        block.tasks = queryAll(
-          `SELECT * FROM tasks
-           WHERE block_id = ? AND user_id = ?
-           ORDER BY is_completed ASC, position ASC, created_at ASC, id ASC`,
-          block.id,
-          userId
-        );
-        allBlockTasks.push(...block.tasks);
-      } else {
-        block.tasks = [];
-      }
-    }
-    attachTagsToTasks(allBlockTasks);
-    attachNotesToTasks(allBlockTasks);
+    attachTasksToBlocks(blocks, userId, { includeNotes: true });
 
     return res.json({ success: true, page, blocks });
   } catch (err) {
@@ -512,16 +526,7 @@ pagesRouter.get('/:id/performance', (req, res) => {
       page.id,
       userId
     );
-    const allBlockTasks = [];
-    for (const block of blocks) {
-      if (block.type === 'list') {
-        block.tasks = queryAll('SELECT * FROM tasks WHERE block_id = ? AND user_id = ?', block.id, userId);
-        allBlockTasks.push(...block.tasks);
-      } else {
-        block.tasks = [];
-      }
-    }
-    attachTagsToTasks(allBlockTasks);
+    attachTasksToBlocks(blocks, userId, { includeNotes: false });
 
     const performance = computePagePerformance(blocks, { tz, tzOffsetMin, lang, days });
     return res.json({ success: true, page: { id: page.id, title: page.title }, performance });
@@ -560,23 +565,7 @@ pagesRouter.get('/:id/export/excel', (req, res) => {
       });
     }
 
-    const allBlockTasks = [];
-    for (const block of blocks) {
-      if (block.type === 'list') {
-        block.tasks = queryAll(
-          `SELECT * FROM tasks
-           WHERE block_id = ? AND user_id = ?
-           ORDER BY is_completed ASC, position ASC, created_at ASC, id ASC`,
-          block.id,
-          userId
-        );
-        allBlockTasks.push(...block.tasks);
-      } else {
-        block.tasks = [];
-      }
-    }
-    attachTagsToTasks(allBlockTasks);
-    attachNotesToTasks(allBlockTasks);
+    attachTasksToBlocks(blocks, userId, { includeNotes: true });
 
     const nowFormatted = formatReportDate(new Date().toISOString(), tz, tzOffsetMin, lang);
     const pageTitle = (page.title || '').trim() || tr('Adsız Sayfa', 'Untitled Page');
