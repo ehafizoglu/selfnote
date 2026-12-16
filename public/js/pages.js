@@ -1424,17 +1424,12 @@ const Pages = (() => {
   function renderTagFilterBar() {
     if (!els.tagBarList) return;
 
-    // Aktif sayfadaki görevlerde geçen etiketleri ve TAMAMLANMAYAN görev sayılarını topla
+    // Collect tags used on the active page along with open (activeCount) and completed (doneCount) counts
     const pageTagMap = new Map();
-    let totalTasks = 0;
-    let matchedTasks = 0;
-
     for (const block of state.blocks) {
       if (block.type !== 'list') continue;
       for (const task of (block.tasks || [])) {
         const isDone = !!task.is_completed;
-        if (state.tagIncludeCompleted || !isDone) totalTasks++;
-        if (taskMatchesTagFilter(task)) matchedTasks++;
         for (const tg of (task.tags || [])) {
           const id = Number(tg.id);
           const entry = pageTagMap.get(id);
@@ -1454,18 +1449,28 @@ const Pages = (() => {
       }
     }
 
-    // Seçili olup sayfadaki son görevden kaldırılmış etiketleri de çubukta tut (kullanıcı seçimi görsün)
-    for (const selId of state.selectedTags) {
-      if (!pageTagMap.has(selId)) {
-        const known = state.tags.find(t => Number(t.id) === Number(selId));
-        if (known) {
-          pageTagMap.set(selId, { id: selId, name: known.name, color: known.color || '#6366f1', activeCount: 0, doneCount: 0 });
-        }
+    // Hide tags with no uncompleted tasks unless "✓ Completed" filter is active
+    const visibleTags = [...pageTagMap.values()].filter(tg =>
+      state.tagIncludeCompleted ? (tg.activeCount > 0 || tg.doneCount > 0) : tg.activeCount > 0
+    );
+    const visibleTagIdSet = new Set(visibleTags.map(tg => tg.id));
+    if (state.selectedTags.length) {
+      state.selectedTags = state.selectedTags.filter(id => visibleTagIdSet.has(Number(id)));
+    }
+
+    let totalTasks = 0;
+    let matchedTasks = 0;
+    for (const block of state.blocks) {
+      if (block.type !== 'list') continue;
+      for (const task of (block.tasks || [])) {
+        const isDone = !!task.is_completed;
+        if (state.tagIncludeCompleted || !isDone) totalTasks++;
+        if (taskMatchesTagFilter(task)) matchedTasks++;
       }
     }
 
     const tagPosMap = new Map(state.tags.map((t, idx) => [Number(t.id), Number.isFinite(Number(t.position)) ? Number(t.position) : idx]));
-    const displayTags = [...pageTagMap.values()].sort((a, b) => {
+    const displayTags = visibleTags.sort((a, b) => {
       const pa = tagPosMap.has(a.id) ? tagPosMap.get(a.id) : 999999;
       const pb = tagPosMap.has(b.id) ? tagPosMap.get(b.id) : 999999;
       if (pa !== pb) return pa - pb;
@@ -1476,7 +1481,9 @@ const Pages = (() => {
     if (displayTags.length === 0) {
       const hint = document.createElement('span');
       hint.className = 'tag-bar-empty';
-      hint.textContent = L('Henüz etiket yok — bir görevin 🏷️ butonundan veya #etiket yazarak ekleyin', "No tags yet. Add one with 🏷️ on a task or by typing #tag");
+      hint.textContent = pageTagMap.size > 0 && !state.tagIncludeCompleted
+        ? L('Açık görevli etiket yok — tamamlananlar için "✓ Tamamlananlar"ı seçin', 'No tags with open tasks — enable "✓ Completed" to show completed tags')
+        : L('Henüz etiket yok — bir görevin 🏷️ butonundan veya #etiket yazarak ekleyin', "No tags yet. Add one with 🏷️ on a task or by typing #tag");
       els.tagBarList.appendChild(hint);
     } else {
       displayTags.forEach(tg => {
@@ -1495,10 +1502,11 @@ const Pages = (() => {
         pill.title = isSelected
           ? L(`#${tg.name} filtresini kaldır (${countSummaryTr}) • Sürükleyerek sırayı değiştirebilirsin`, `Remove #${tg.name} filter (${countSummaryEn}) • Drag to reorder`)
           : L(`#${tg.name} etiketine göre filtrele (${countSummaryTr}) • Sürükleyerek sırayı değiştirebilirsin`, `Filter by #${tg.name} (${countSummaryEn}) • Drag to reorder`);
+        const countLabel = tg.activeCount > 0 ? String(tg.activeCount) : `✓ ${tg.doneCount}`;
         pill.innerHTML = `
           ${isSelected ? '<span class="tag-pill-check">✓</span>' : ''}
           <span class="tag-pill-hash">#</span><span class="tag-pill-name">${escAttr(tg.name)}</span>
-          <span class="tag-pill-count">${tg.activeCount}</span>
+          <span class="tag-pill-count">${countLabel}</span>
           <span class="tag-pill-edit" role="button" tabindex="0" data-tag-id="${tg.id}" title="${L("Etiketi düzenle (isim / renk / sil)", "Edit tag (name / color / delete)")}">✎</span>
         `;
         els.tagBarList.appendChild(pill);
