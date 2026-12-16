@@ -1,23 +1,23 @@
 <!DOCTYPE html>
-<html lang="tr" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
-  <title>SelfNote — Yönetim Paneli</title>
-  <link rel="stylesheet" href="/css/styles.css">
-  <link rel="stylesheet" href="/css/admin.css">
+  <title>SelfNote — Admin Panel</title>
+  <link rel="stylesheet" href="/css/styles.css?v=42">
+  <link rel="stylesheet" href="/css/admin.css?v=43">
 </head>
 <body class="admin-body">
   <header class="adm-header">
     <div class="adm-header-in">
       <div class="adm-title">
-        <a class="adm-back" href="/" title="Uygulamaya dön">←</a>
-        <h1>Yönetim Paneli</h1>
+        <a class="adm-back" href="/" title="Back to app">←</a>
+        <h1>Admin Panel</h1>
       </div>
       <div class="adm-header-actions">
         <span id="adm-updated" class="adm-muted"></span>
-        <button id="adm-refresh" class="adm-btn" type="button">Yenile</button>
+        <button id="adm-refresh" class="adm-btn" type="button">Refresh</button>
       </div>
     </div>
   </header>
@@ -26,12 +26,12 @@
     <div id="adm-gate" class="adm-gate hidden"></div>
 
     <div id="adm-content" class="hidden">
-      <section class="adm-kpis" id="adm-kpis" aria-label="Özet"></section>
+      <section class="adm-kpis" id="adm-kpis" aria-label="Summary"></section>
 
       <section class="adm-card">
         <div class="adm-card-head">
-          <h2>Günlük kayıt sayısı <span class="adm-muted">son 30 gün</span></h2>
-          <button id="adm-table-toggle" class="adm-link" type="button">Tablo olarak göster</button>
+          <h2>Daily registrations <span class="adm-muted">last 30 days</span></h2>
+          <button id="adm-table-toggle" class="adm-link" type="button">Show as table</button>
         </div>
         <div id="adm-chart" class="adm-chart"></div>
         <div id="adm-chart-table" class="adm-chart-table hidden"></div>
@@ -39,16 +39,16 @@
 
       <section class="adm-card">
         <div class="adm-card-head">
-          <h2>Kullanıcılar <span id="adm-count" class="adm-muted"></span></h2>
+          <h2>Users <span id="adm-count" class="adm-muted"></span></h2>
           <div class="adm-tools">
-            <input id="adm-search" class="adm-input" type="search" placeholder="Kullanıcı ara..." autocomplete="off">
+            <input id="adm-search" class="adm-input" type="search" placeholder="Search users..." autocomplete="off">
             <select id="adm-sort" class="adm-input">
-              <option value="seen">Son görülme</option>
-              <option value="created">Kayıt tarihi</option>
-              <option value="pages">Sayfa sayısı</option>
-              <option value="tasks">Görev sayısı</option>
-              <option value="logins">Giriş sayısı</option>
-              <option value="name">Ada göre</option>
+              <option value="seen">Last seen</option>
+              <option value="created">Registration date</option>
+              <option value="pages">Page count</option>
+              <option value="tasks">Task count</option>
+              <option value="logins">Login count</option>
+              <option value="name">By name</option>
             </select>
           </div>
         </div>
@@ -56,14 +56,14 @@
           <table class="adm-table" id="adm-users">
             <thead>
               <tr>
-                <th>Kullanıcı</th>
-                <th>Son görülme</th>
-                <th>Kayıt</th>
-                <th class="num">Giriş</th>
-                <th class="num">Sayfa</th>
-                <th class="num">Çerçeve</th>
-                <th class="num">Görev</th>
-                <th class="num">Etiket</th>
+                <th>User</th>
+                <th>Last seen</th>
+                <th>Registered</th>
+                <th class="num">Logins</th>
+                <th class="num">Pages</th>
+                <th class="num">Frames</th>
+                <th class="num">Tasks</th>
+                <th class="num">Tags</th>
                 <th></th>
               </tr>
             </thead>
@@ -78,41 +78,41 @@
 
   <div id="adm-modal" class="adm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="adm-modal-title">
     <div class="adm-modal-box">
-      <h3 id="adm-modal-title">Şifre belirle</h3>
+      <h3 id="adm-modal-title">Set password</h3>
       <p id="adm-modal-user" class="adm-muted"></p>
-      <label class="adm-label" for="adm-newpass">Yeni şifre (en az 6 karakter)</label>
+      <label class="adm-label" for="adm-newpass">New password (min 6 characters)</label>
       <div class="adm-row">
         <input id="adm-newpass" class="adm-input grow" type="text" autocomplete="off" spellcheck="false">
-        <button id="adm-gen" class="adm-btn" type="button">Rastgele</button>
-        <button id="adm-copy" class="adm-btn" type="button">Kopyala</button>
+        <button id="adm-gen" class="adm-btn" type="button">Random</button>
+        <button id="adm-copy" class="adm-btn" type="button">Copy</button>
       </div>
-      <p class="adm-note">Kaydedince bu kullanıcının açık oturumları kapanır; yeni şifreyle tekrar giriş yapması gerekir.</p>
+      <p class="adm-note">Saving closes this user's active sessions; they will need to sign in again with the new password.</p>
       <p id="adm-modal-msg" class="adm-msg hidden"></p>
       <div class="adm-row end">
-        <button id="adm-cancel" class="adm-btn" type="button">Vazgeç</button>
-        <button id="adm-save" class="adm-btn primary" type="button">Şifreyi kaydet</button>
+        <button id="adm-cancel" class="adm-btn" type="button">Cancel</button>
+        <button id="adm-save" class="adm-btn primary" type="button">Save password</button>
       </div>
     </div>
   </div>
 
   <div id="adm-del-modal" class="adm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="adm-del-title">
     <div class="adm-modal-box">
-      <h3 id="adm-del-title" class="adm-danger-text">Kullanıcıyı sil</h3>
+      <h3 id="adm-del-title" class="adm-danger-text">Delete user</h3>
       <p id="adm-del-user" class="adm-muted"></p>
       <div class="adm-warn">
-        <strong>Bu işlem geri alınamaz.</strong>
+        <strong>This action cannot be undone.</strong>
         <span id="adm-del-list"></span>
       </div>
-      <label class="adm-label" for="adm-del-confirm">Onaylamak için kullanıcı adını yazın: <b id="adm-del-name"></b></label>
+      <label class="adm-label" for="adm-del-confirm">Type the username to confirm: <b id="adm-del-name"></b></label>
       <input id="adm-del-confirm" class="adm-input" type="text" autocomplete="off" spellcheck="false" style="width:100%">
       <p id="adm-del-msg" class="adm-msg hidden"></p>
       <div class="adm-row end">
-        <button id="adm-del-cancel" class="adm-btn" type="button">Vazgeç</button>
-        <button id="adm-del-go" class="adm-btn danger" type="button" disabled>Kalıcı olarak sil</button>
+        <button id="adm-del-cancel" class="adm-btn" type="button">Cancel</button>
+        <button id="adm-del-go" class="adm-btn danger" type="button" disabled>Delete permanently</button>
       </div>
     </div>
   </div>
 
-  <script src="/js/admin.js"></script>
+  <script src="/js/admin.js?v=43"></script>
 </body>
 </html>

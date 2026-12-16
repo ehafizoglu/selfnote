@@ -186,19 +186,19 @@ cp data/selfnote.db backup-$(date +%F).db
 
 ---
 
-## Yönetim Paneli (/admin)
+## Admin Panel (`/admin`)
 
-Kullanıcı bazlı rapor ve şifre belirleme sayfasıdır: `https://alanadiniz.com/admin`
+User activity report and password management dashboard: `https://yourdomain.com/admin`
 
-Yönetici olacak hesabın kullanıcı adını sunucudaki `.env` dosyasına yazın (virgülle birden fazla olabilir):
+Add the admin account username(s) to `.env` on the server (comma-separated for multiple admins):
 
 ```
-ADMIN_USERNAMES=kullaniciadiniz
-# İsteğe bağlı: günlük kayıt grafiği saat dilimi farkı (Türkiye için 3, varsayılan 3)
+ADMIN_USERNAMES=your_username
+# Optional: UTC offset in hours for the daily registration chart (default: 3)
 ADMIN_TZ_OFFSET=3
 ```
 
-Ardından servisi yeniden başlatın: `sudo systemctl restart selfnote`
+Then restart the service: `sudo systemctl restart selfnote`
 
-`ADMIN_USERNAMES` boşsa kimse yönetici olamaz. Yönetici bir kullanıcının şifresini belirlediğinde
-o kullanıcının açık oturumları kapanır ve yeni şifreyle tekrar giriş yapması gerekir.
+If `ADMIN_USERNAMES` is empty, no user has admin access. When an admin sets a user's password,
+all active sessions for that user are terminated and they must sign in again with the new password.

@@ -1,4 +1,4 @@
-/* SelfNote Yönetim Paneli — uygulamanın tema değişkenlerini kullanır */
+/* SelfNote Admin Panel — reuses the app theme variables */
 .admin-body { overflow-x: hidden; }
 .hidden { display: none !important; }
 .adm-muted { color: var(--text-muted); font-weight: 500; font-size: 0.85rem; }
@@ -39,7 +39,7 @@
 .adm-gate h2 { color: var(--text-primary); margin: 0 0 8px; }
 .adm-gate a { color: var(--primary); font-weight: 600; }
 
-/* KPI kartları */
+/* KPI cards */
 .adm-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; margin-bottom: 18px; }
 .adm-kpi { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow-sm); }
 .adm-kpi-label { font-size: 0.76rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -53,7 +53,7 @@
 .adm-card-head h2 { font-size: 1rem; font-weight: 800; margin: 0; }
 .adm-tools { display: flex; gap: 8px; flex-wrap: wrap; }
 
-/* Grafik */
+/* Chart */
 .adm-chart { position: relative; }
 .adm-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .adm-chart .grid { stroke: var(--border-color); stroke-width: 1; }
@@ -65,7 +65,7 @@
 .adm-chart-table { max-height: 260px; overflow: auto; margin-top: 8px; }
 .adm-tip { position: fixed; z-index: 60; pointer-events: none; background: var(--bg-modal); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 10px; padding: 7px 11px; font: 600 0.8rem var(--font-family); box-shadow: var(--shadow-md); white-space: nowrap; }
 
-/* Tablo */
+/* Table */
 .adm-table-wrap { overflow-x: auto; }
 .adm-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 .adm-table th { text-align: left; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); font-weight: 700; padding: 8px 10px; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
@@ -82,7 +82,7 @@
 .adm-seen.on { color: var(--success); font-weight: 700; }
 .adm-empty { text-align: center; color: var(--text-muted); padding: 24px 10px; }
 
-/* Pencere */
+/* Modal */
 .adm-modal { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .adm-modal-box { width: 100%; max-width: 480px; background: var(--bg-modal); border: 1px solid var(--border-color); border-radius: 16px; padding: 20px; box-shadow: var(--shadow-lg); }
 .adm-modal-box h3 { margin: 0 0 2px; font-size: 1.1rem; }
@@ -105,7 +105,7 @@
   .adm-tools { width: 100%; }
   .adm-tools .adm-input { flex: 1 1 0; }
   .adm-row { flex-wrap: wrap; }
-  /* Telefonda tabloyu sadeleştir: Kayıt, Giriş, Çerçeve, Görev ve Etiket sütunları gizlenir */
+  /* Simplify table on mobile: hide Registered, Logins, Frames, Tasks, and Tags columns */
   #adm-users th:nth-child(3), #adm-users td:nth-child(3),
   #adm-users th:nth-child(4), #adm-users td:nth-child(4),
   #adm-users th:nth-child(6), #adm-users td:nth-child(6),

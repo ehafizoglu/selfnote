@@ -201,7 +201,7 @@ app.use('/api/pages', pagesRouter);
 app.use('/api/blocks', blocksRouter);
 app.use('/api/admin', adminRoutes);
 
-// Yönetim paneli (sayfa herkese açık HTML; veriler /api/admin ile korunur)
+// Admin panel (public HTML shell; all data is protected by /api/admin)
 app.get('/admin', (req, res) => {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.sendFile(path.join(__dirname, '..', 'public', 'admin.html'));

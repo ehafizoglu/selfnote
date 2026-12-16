@@ -139,7 +139,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loginUsernameInput.focus();
   }
 
-  // Çevrimiçi durumunu göstermek için açık sekmeden dakikada bir sunucuya haber verir
+  // Send a periodic heartbeat from active tabs every minute to track online status
   let heartbeatTimer = null;
   function startHeartbeat() {
     if (heartbeatTimer) return;
@@ -149,7 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 60000);
   }
 
-  // Hesap menüsü: masaüstünde üzerine gelince, dokunmatikte tıklayınca açılır
+  // Account menu: opens on hover on desktop and on click/tap on touch devices
   function setupUserMenu() {
     const menu = document.getElementById('user-menu');
     const btn = document.getElementById('user-profile-btn');

@@ -7,7 +7,7 @@ const router = express.Router();
 router.use(authenticateToken, requireAdmin);
 
 const ONLINE_MINUTES = 5;
-// Günlük kayıt grafiği için saat dilimi farkı (Türkiye = +3). .env: ADMIN_TZ_OFFSET=3
+// Timezone offset in hours for the daily registration chart (default +3). .env: ADMIN_TZ_OFFSET=3
 const TZ_OFFSET = Number.isFinite(Number(process.env.ADMIN_TZ_OFFSET)) && process.env.ADMIN_TZ_OFFSET !== undefined && process.env.ADMIN_TZ_OFFSET !== ''
   ? Number(process.env.ADMIN_TZ_OFFSET) : 3;
 
@@ -16,7 +16,7 @@ function offsetModifier() {
   return `${n >= 0 ? '+' : ''}${n} hours`;
 }
 
-// GET /api/admin/overview  -> özet kartlar + son 30 günlük kayıt grafiği
+// GET /api/admin/overview -> summary KPI cards + 30-day registration chart
 router.get('/overview', (req, res) => {
   try {
     const mod = offsetModifier();
@@ -54,11 +54,11 @@ router.get('/overview', (req, res) => {
     return res.json({ success: true, online_window_minutes: ONLINE_MINUTES, totals, registrations });
   } catch (err) {
     console.error('Admin overview error:', err);
-    return res.status(500).json({ success: false, error: 'Özet alınamadı.' });
+    return res.status(500).json({ success: false, error: 'Failed to load overview.' });
   }
 });
 
-// GET /api/admin/users  -> kullanıcı bazında rapor
+// GET /api/admin/users -> per-user activity and usage report
 router.get('/users', (req, res) => {
   try {
     const rows = queryAll(
@@ -82,59 +82,59 @@ router.get('/users', (req, res) => {
     return res.json({ success: true, users });
   } catch (err) {
     console.error('Admin users error:', err);
-    return res.status(500).json({ success: false, error: 'Kullanıcı listesi alınamadı.' });
+    return res.status(500).json({ success: false, error: 'Failed to load user list.' });
   }
 });
 
-// PUT /api/admin/users/:id/password  -> yönetici yeni şifre belirler, kullanıcının açık oturumları kapanır
+// PUT /api/admin/users/:id/password -> admin sets a new password and invalidates existing sessions
 router.put('/users/:id/password', async (req, res) => {
   try {
     const id = Number(req.params.id);
     const { newPassword } = req.body || {};
     if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ success: false, error: 'Geçersiz kullanıcı.' });
+      return res.status(400).json({ success: false, error: 'Invalid user.' });
     }
     if (typeof newPassword !== 'string' || newPassword.length < 6) {
-      return res.status(400).json({ success: false, error: 'Yeni şifre en az 6 karakter olmalıdır.' });
+      return res.status(400).json({ success: false, error: 'New password must be at least 6 characters.' });
     }
     if (newPassword.length > 200) {
-      return res.status(400).json({ success: false, error: 'Şifre çok uzun.' });
+      return res.status(400).json({ success: false, error: 'Password is too long.' });
     }
     const user = queryOne('SELECT id, username FROM users WHERE id = ?', id);
     if (!user) {
-      return res.status(404).json({ success: false, error: 'Kullanıcı bulunamadı.' });
+      return res.status(404).json({ success: false, error: 'User not found.' });
     }
     const hash = await bcrypt.hash(newPassword, 10);
     execute('UPDATE users SET password_hash = ?, pwd_changed_at = ? WHERE id = ?', hash, Math.floor(Date.now() / 1000), id);
-    console.log(`[ADMIN] ${req.user.username} -> "${user.username}" kullanıcısının şifresini değiştirdi.`);
-    return res.json({ success: true, message: `"${user.username}" için yeni şifre belirlendi.`, username: user.username });
+    console.log(`[ADMIN] ${req.user.username} changed password for "${user.username}".`);
+    return res.json({ success: true, message: `New password set for "${user.username}".`, username: user.username });
   } catch (err) {
     console.error('Admin set password error:', err);
-    return res.status(500).json({ success: false, error: 'Şifre güncellenemedi.' });
+    return res.status(500).json({ success: false, error: 'Failed to update password.' });
   }
 });
 
-// DELETE /api/admin/users/:id  -> kullanıcıyı ve ona bağlı HER ŞEYİ kalıcı olarak siler
-// (sayfalar, çerçeveler, görevler, görev notları, etiketler, kategoriler; veritabanı CASCADE ile temizler)
+// DELETE /api/admin/users/:id -> permanently deletes the user and ALL owned data
+// (pages, frames, tasks, task notes, tags, categories; cleaned up via database CASCADE)
 router.delete('/users/:id', (req, res) => {
   try {
     const id = Number(req.params.id);
     const { confirmUsername } = req.body || {};
     if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ success: false, error: 'Geçersiz kullanıcı.' });
+      return res.status(400).json({ success: false, error: 'Invalid user.' });
     }
     const user = queryOne('SELECT id, username FROM users WHERE id = ?', id);
     if (!user) {
-      return res.status(404).json({ success: false, error: 'Kullanıcı bulunamadı.' });
+      return res.status(404).json({ success: false, error: 'User not found.' });
     }
     if (user.id === req.user.id) {
-      return res.status(400).json({ success: false, error: 'Kendi hesabınızı silemezsiniz.' });
+      return res.status(400).json({ success: false, error: 'You cannot delete your own account.' });
     }
     if (isAdminUsername(user.username)) {
-      return res.status(400).json({ success: false, error: 'Yönetici hesapları panelden silinemez.' });
+      return res.status(400).json({ success: false, error: 'Admin accounts cannot be deleted from the panel.' });
     }
     if (typeof confirmUsername !== 'string' || confirmUsername.trim().toLowerCase() !== String(user.username).toLowerCase()) {
-      return res.status(400).json({ success: false, error: 'Onay için kullanıcı adı doğru yazılmalıdır.' });
+      return res.status(400).json({ success: false, error: 'Username confirmation must match.' });
     }
 
     const n = (sql) => Number((queryOne(sql, id) || {}).n || 0);
@@ -148,13 +148,13 @@ router.delete('/users/:id', (req, res) => {
 
     const result = execute('DELETE FROM users WHERE id = ?', id);
     if (!result.changes) {
-      return res.status(500).json({ success: false, error: 'Kullanıcı silinemedi.' });
+      return res.status(500).json({ success: false, error: 'Failed to delete user.' });
     }
-    console.log(`[ADMIN] ${req.user.username} -> "${user.username}" kullanıcısını ve tüm verisini sildi:`, JSON.stringify(removed));
-    return res.json({ success: true, message: `"${user.username}" ve bağlı tüm verisi silindi.`, username: user.username, removed });
+    console.log(`[ADMIN] ${req.user.username} deleted "${user.username}" and all data:`, JSON.stringify(removed));
+    return res.json({ success: true, message: `"${user.username}" and all associated data deleted.`, username: user.username, removed });
   } catch (err) {
     console.error('Admin delete user error:', err);
-    return res.status(500).json({ success: false, error: 'Kullanıcı silinemedi.' });
+    return res.status(500).json({ success: false, error: 'Failed to delete user.' });
   }
 });
 

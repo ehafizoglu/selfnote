@@ -4232,10 +4232,10 @@ body.task-dragging * {
 }
 
 /* ==========================================================================
-   MOBİL DÜZENLEME (telefon, ≤ 640px)
-   - Üst çubuk iki satıra bölünür: 1) menü + arama, 2) işlem düğmeleri
-   - Bildirimler (toast) altta, küçük ve en fazla 2 adet
-   - Sayfa yatayda taşmaz
+   MOBILE LAYOUT (phones, <= 640px)
+   - Top header wraps into two rows: 1) menu + search, 2) action buttons
+   - Toasts stack at the bottom, compact, max 2 visible
+   - Prevents horizontal page overflow
    ========================================================================== */
 @media (max-width: 640px) {
   body { overflow-x: clip; }
@@ -4265,10 +4265,10 @@ body.task-dragging * {
   .app-header #logout-btn { padding: 6px 7px; }
   .app-header #header-add-frames { gap: 4px; }
 
-  /* Sol menü, iki satırlı üst çubuğun altından başlasın */
+  /* Left menu starts right below the two-row top header */
   .pages-view.sidebar-layout .pages-sidebar { top: 90px; left: 8px; width: min(300px, calc(100vw - 16px)); }
 
-  /* Bildirimler: altta, kompakt, en yeni 2 tanesi */
+  /* Toasts: bottom-aligned, compact, newest 2 items */
   .toast-container {
     top: auto;
     bottom: 14px;
@@ -4280,13 +4280,13 @@ body.task-dragging * {
   .toast { padding: 8px 12px; font-size: 0.8rem; gap: 8px; width: 100%; }
   .toast:nth-last-child(n+3) { display: none; }
 
-  /* Etiket çubuğu ve tuval */
+  /* Tag bar and canvas */
   .tag-filter-bar { gap: 6px; }
   .pages-view.sidebar-layout .blocks-list { min-height: max(420px, calc(100vh - 180px)); }
 }
 
 /* ==========================================================================
-   HESAP MENÜSÜ (ad soyada gelince / dokununca: kullanıcı adı, yönetim paneli, çıkış)
+   ACCOUNT MENU (on profile hover/tap: username, admin panel link, sign out)
    ========================================================================== */
 .user-menu { position: relative; flex-shrink: 0; }
 .user-profile { cursor: pointer; }
@@ -4296,7 +4296,7 @@ body.task-dragging * {
   position: absolute;
   top: 100%;
   right: 0;
-  padding-top: 8px;           /* fare ile geçişte menü kapanmasın diye görünmez köprü */
+  padding-top: 8px;           /* invisible hover bridge so menu stays open while moving pointer */
   min-width: 220px;
   z-index: 400;
 }
@@ -4318,7 +4318,7 @@ body.task-dragging * {
   .user-menu:hover .user-menu-pop { display: block; }
 }
 @media (max-width: 640px) {
-  /* Telefonda ad gizli, yalnız avatar; çıkış düğmesi menüye taşınır */
+  /* On phones hide display name (keep avatar only) and move sign out into the menu */
   .app-header .user-profile { padding: 3px; }
   .app-header #logout-btn { display: none; }
   .um-logout { display: flex; }

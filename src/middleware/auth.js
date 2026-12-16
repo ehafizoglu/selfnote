@@ -3,8 +3,8 @@ const { queryOne, execute } = require('../db');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'selfnote_super_secret_jwt_key_2026';
 
-// Yönetici kullanıcılar .env içindeki ADMIN_USERNAMES (virgülle ayrılmış) ile belirlenir.
-// Tanımlı değilse kimse yönetici değildir.
+// Admin usernames are defined via comma-separated ADMIN_USERNAMES in .env.
+// If unset or empty, no user has admin access.
 function isAdminUsername(username) {
   const list = String(process.env.ADMIN_USERNAMES || '')
     .split(',')
@@ -13,7 +13,7 @@ function isAdminUsername(username) {
   return list.includes(String(username || '').toLowerCase());
 }
 
-// "Son görülme" zamanını en fazla 45 saniyede bir yazar (veritabanını yormamak için)
+// Updates last_seen_at at most once every 45 seconds to avoid unnecessary DB writes
 const lastTouch = new Map();
 function touchLastSeen(userId) {
   const now = Date.now();
@@ -21,7 +21,7 @@ function touchLastSeen(userId) {
   lastTouch.set(userId, now);
   try {
     execute("UPDATE users SET last_seen_at = datetime('now') WHERE id = ?", userId);
-  } catch (e) { /* kritik değil */ }
+  } catch (e) { /* non-critical */ }
 }
 
 function authenticateToken(req, res, next) {
@@ -45,13 +45,13 @@ function authenticateToken(req, res, next) {
     return res.status(401).json({ success: false, error: 'Oturum süresi doldu veya geçersiz. Lütfen tekrar giriş yapın.' });
   }
 
-  // Kullanıcı hâlâ var mı, şifresi oturumdan sonra değiştirildi mi?
+  // Verify the user still exists and password has not changed since token issuance
   const row = queryOne('SELECT id, username, pwd_changed_at FROM users WHERE id = ?', decoded.id);
   if (!row) {
-    return res.status(401).json({ success: false, error: 'Oturum süresi doldu veya geçersiz. Lütfen tekrar giriş yapın.' });
+    return res.status(401).json({ success: false, error: 'Session expired or invalid. Please sign in again.' });
   }
   if (Number(row.pwd_changed_at || 0) > Number(decoded.iat || 0)) {
-    return res.status(401).json({ success: false, error: 'Şifreniz değiştirildi. Lütfen tekrar giriş yapın.' });
+    return res.status(401).json({ success: false, error: 'Your password was changed. Please sign in again.' });
   }
 
   touchLastSeen(row.id);
@@ -62,7 +62,7 @@ function authenticateToken(req, res, next) {
 
 function requireAdmin(req, res, next) {
   if (!req.user || !req.user.isAdmin) {
-    return res.status(403).json({ success: false, error: 'Bu sayfa için yönetici yetkisi gerekiyor.' });
+    return res.status(403).json({ success: false, error: 'Admin privileges required for this page.' });
   }
   next();
 }
