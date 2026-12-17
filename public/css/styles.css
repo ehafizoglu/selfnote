@@ -1402,7 +1402,37 @@ textarea:focus {
 }
 .block-btn-action:hover { background: var(--bg-card-hover); color: var(--text-primary); }
 .block-btn-action:disabled { opacity: 0.3; cursor: default; }
+.block-btn-action.btn-note-complete { color: var(--text-muted); font-weight: 700; }
+.block-btn-action.btn-note-complete:hover {
+  color: #10b981;
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+}
+.block-btn-action.btn-note-complete.completed {
+  color: #10b981;
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.16);
+}
 .block-btn-action.btn-delete { color: #ef4444; }
+.block-frame.block-note.is-completed {
+  opacity: 0.78;
+  border-style: dashed;
+}
+.block-frame.block-note.is-completed .block-title-input {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+.note-completed-stamp {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 
 .block-note-input {
   width: 100%;

@@ -179,6 +179,14 @@ try {
     db.exec(`ALTER TABLE blocks ADD COLUMN columns INTEGER DEFAULT 1`);
     console.log('[DB] Migration: blocks.columns kolonu eklendi.');
   }
+  if (!blockInfo.some(col => col.name === 'is_completed')) {
+    db.exec(`ALTER TABLE blocks ADD COLUMN is_completed INTEGER DEFAULT 0`);
+    console.log('[DB] Migration: added blocks.is_completed column.');
+  }
+  if (!blockInfo.some(col => col.name === 'completed_at')) {
+    db.exec(`ALTER TABLE blocks ADD COLUMN completed_at DATETIME`);
+    console.log('[DB] Migration: added blocks.completed_at column.');
+  }
 } catch (err) {
   console.error('[DB] Migration hatası:', err.message);
 }

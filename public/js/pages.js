@@ -793,6 +793,7 @@ const Pages = (() => {
 
     let totalMatches = 0;
     for (const block of state.blocks) {
+      if (!isBlockVisible(block)) continue;
       if (block.type === 'list') {
         const tasks = block.tasks || [];
         const matched = tasks.filter(t => taskMatchesTagFilter(t) && taskMatchesText(t, q));
@@ -809,12 +810,25 @@ const Pages = (() => {
     els.pageSearchCount.classList.remove('hidden');
   }
 
+  function isBlockVisible(block) {
+    return !(block && block.type === 'note' && block.is_completed && !state.tagIncludeCompleted);
+  }
+
   function applySearchAndFilterToView() {
     renderTagFilterBar();
     updateGlobalSearchCounter();
 
+    const visibleBlocks = state.blocks.filter(isBlockVisible);
+    const mountedIds = [...els.blocksList.querySelectorAll('.block-frame')].map(f => String(f.dataset.id));
+    const expectedIds = visibleBlocks.map(b => String(b.id));
+    const visibilityChanged = mountedIds.length !== expectedIds.length || mountedIds.some((id, idx) => id !== expectedIds[idx]);
+    if (visibilityChanged) {
+      renderBlocks();
+      return;
+    }
+
     const globalQ = (state.pageSearch || '').trim();
-    state.blocks.forEach(block => {
+    visibleBlocks.forEach(block => {
       const frame = els.blocksList.querySelector(`.block-frame[data-id="${block.id}"]`);
       if (!frame) return;
       if (block.type === 'list') {
@@ -1611,16 +1625,19 @@ const Pages = (() => {
     els.blocksList.innerHTML = '';
     els.blocksList.style.minHeight = '0px';
 
-    if (state.blocks.length === 0) {
+    const visibleBlocks = state.blocks.filter(isBlockVisible);
+    if (visibleBlocks.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'blocks-empty';
-      empty.innerHTML = L('<p>Henüz çerçeve yok.</p><p>Üstteki <strong>Not Ekle</strong> veya <strong>Liste Ekle</strong> butonlarından yeni çerçeve ekleyin, sonra istediğiniz yere sürükleyin.</p>', '<p>No frames yet.</p><p>Add a <strong>Note</strong> or <strong>Task List</strong> using the buttons in the top bar, then drag it anywhere.</p>');
+      empty.innerHTML = state.blocks.length > 0 && !state.tagIncludeCompleted
+        ? L('<p>Tüm notlar tamamlandı olarak işaretlendi.</p><p>Görmek için yukarıdan <strong>✓ Tamamlananlar</strong>ı seçin.</p>', '<p>All notes are marked completed.</p><p>Enable <strong>✓ Completed</strong> above to view them.</p>')
+        : L('<p>Henüz çerçeve yok.</p><p>Üstteki <strong>Not Ekle</strong> veya <strong>Liste Ekle</strong> butonlarından yeni çerçeve ekleyin, sonra istediğiniz yere sürükleyin.</p>', '<p>No frames yet.</p><p>Add a <strong>Note</strong> or <strong>Task List</strong> using the buttons in the top bar, then drag it anywhere.</p>');
       els.blocksList.appendChild(empty);
       return;
     }
 
     const frag = document.createDocumentFragment();
-    state.blocks.forEach((block, index) => {
+    visibleBlocks.forEach((block, index) => {
       frag.appendChild(createBlockFrame(block, index));
     });
     els.blocksList.appendChild(frag);
@@ -1633,16 +1650,21 @@ const Pages = (() => {
 
   function createBlockFrame(block, index) {
     const frame = document.createElement('div');
-    frame.className = `block-frame block-${block.type}`;
+    const isNoteDone = block.type === 'note' && !!block.is_completed;
+    frame.className = `block-frame block-${block.type}${isNoteDone ? ' is-completed' : ''}`;
     frame.dataset.id = block.id;
     frame.dataset.type = block.type;
 
     const fs = getFrameSearch(block.id);
+    const noteCompleteTitle = isNoteDone
+      ? L('Notu tekrar aktife al (tamamlandı işaretini kaldır)', 'Mark note active again')
+      : L('Notla işim bitti (tamamlandı olarak işaretle)', 'Done with this note (mark completed)');
 
     frame.innerHTML = `
       <div class="block-header">
         <span class="block-icon grip" title="${L("Buradan tutup sürükleyin", "Drag from here")}">⠿</span>
         <input class="block-title-input" placeholder="${block.type === 'list' ? L('Görev listesi adı...', "Task list name...") : L('Çerçeve başlığı (isteğe bağlı)...', "Frame title (optional)...")}">
+        ${isNoteDone ? `<span class="note-completed-stamp" title="${L('Tamamlanma zamanı', 'Completed at')}">✔ ${escAttr(UI.formatDate(block.completed_at || block.updated_at))}</span>` : ''}
         <span class="save-hint">${L('Kaydedildi ✔', 'Saved ✔')}</span>
         ${block.type === 'note' ? '<button type="button" class="note-search-badge hidden" data-action="note-match-next" title="' + L('Sonraki eşleşmeye git', 'Go to next match') + '"></button>' : ''}
         <div class="block-actions">
@@ -1650,6 +1672,7 @@ const Pages = (() => {
           ${block.type === 'note' ? '<button class="block-btn-action btn-format block-format-btn" data-action="block-format" title="' + L('Yazı biçimi (boyut / kalın / italik)', 'Text format (size / bold / italic)') + '">Aa</button>' : ''}
           ${block.type === 'list' ? '<button class="block-btn-action btn-columns" data-action="columns" title="${L("Kolon Sayısı (görevler yan yana dizilir)", "Columns (tasks side by side)")}">▦</button>' : ''}
           <button class="block-btn-action btn-color" data-action="color" title="${L("Çerçeve Rengi", "Frame color")}">🎨</button>
+          ${block.type === 'note' ? `<button class="block-btn-action btn-note-complete ${isNoteDone ? 'completed' : ''}" data-action="toggle-note-complete" aria-pressed="${isNoteDone}" title="${noteCompleteTitle}">✓</button>` : ''}
           <button class="block-btn-action btn-delete" data-action="delete" title="${L("Çerçeveyi Sil", "Delete frame")}">×</button>
         </div>
       </div>
@@ -2850,7 +2873,8 @@ const Pages = (() => {
 
     // ⤢ Akıllı Tam Genişlik Masonry Otomatik Diz (hem üst bar hem sol menü)
     async function autoArrangeFrames() {
-      if (!state.activeId || state.blocks.length === 0) return;
+      const visibleBlocks = state.blocks.filter(isBlockVisible);
+      if (!state.activeId || visibleBlocks.length === 0) return;
 
       try {
         const canvasW = els.blocksList.clientWidth || 1000;
@@ -2859,11 +2883,11 @@ const Pages = (() => {
         const usable = Math.max(260, canvasW - margin * 2);
 
         const maxCols = canvasW >= 1320 ? 3 : (canvasW >= 720 ? 2 : 1);
-        const cols = Math.max(1, Math.min(state.blocks.length, maxCols));
+        const cols = Math.max(1, Math.min(visibleBlocks.length, maxCols));
         const colW = Math.max(260, Math.min(1600, Math.floor((usable - gap * (cols - 1)) / cols)));
         const colY = new Array(cols).fill(margin);
 
-        for (const block of state.blocks) {
+        for (const block of visibleBlocks) {
           // En kısa sütunu seç (Masonry) → kısa çerçevelerin altında boşluk kalmaz
           let bestCol = 0;
           for (let c = 1; c < cols; c++) {
@@ -2892,7 +2916,7 @@ const Pages = (() => {
           colY[bestCol] += measuredH + gap;
         }
 
-        await Promise.all(state.blocks.map(block => API.updateBlock(block.id, {
+        await Promise.all(visibleBlocks.map(block => API.updateBlock(block.id, {
           pos_x: block.pos_x,
           pos_y: block.pos_y,
           width: block.width,
@@ -3542,8 +3566,69 @@ const Pages = (() => {
 
       if (!btn.dataset.action || !frame) return;
 
+      // --- Not çerçevesini tamamla / aktife al ---
+      if (btn.dataset.action === 'toggle-note-complete' && frame) {
+        const blockId = frame.dataset.id;
+        const block = state.blocks.find(b => b.id == blockId);
+        if (!block || block.type !== 'note') return;
+
+        const nextCompleted = block.is_completed ? 0 : 1;
+        const nextCompletedAt = nextCompleted ? new Date().toISOString() : null;
+        try {
+          const res = await API.updateBlock(blockId, {
+            is_completed: nextCompleted,
+            completed_at: nextCompletedAt
+          });
+          if (res && res.block) {
+            block.is_completed = res.block.is_completed;
+            block.completed_at = res.block.completed_at;
+            block.updated_at = res.block.updated_at;
+          } else {
+            block.is_completed = nextCompleted;
+            block.completed_at = nextCompletedAt;
+          }
+
+          if (block.is_completed) {
+            UI.showToast(
+              `✔ ${L('Not tamamlandı', 'Note completed')}: ${UI.formatDate(block.completed_at)}`,
+              'success',
+              !state.tagIncludeCompleted ? {
+                action: {
+                  label: L('↩ Geri Al', '↩ Undo'),
+                  handler: async () => {
+                    try {
+                      const r = await API.updateBlock(blockId, { is_completed: 0, completed_at: null });
+                      if (r && r.block) {
+                        block.is_completed = r.block.is_completed;
+                        block.completed_at = r.block.completed_at;
+                      } else {
+                        block.is_completed = 0;
+                        block.completed_at = null;
+                      }
+                      renderBlocks();
+                      updateGlobalSearchCounter();
+                      UI.showToast(L('Not tekrar aktife alındı.', 'Note is active again.'), 'info');
+                    } catch (err) {
+                      UI.showToast(err.message, 'error');
+                    }
+                  }
+                }
+              } : undefined
+            );
+          } else {
+            UI.showToast(L('Not tekrar aktife alındı.', 'Note is active again.'), 'info');
+          }
+
+          renderBlocks();
+          updateGlobalSearchCounter();
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        }
+        return;
+      }
+
       // --- Çerçeve sil (önce "Emin misin?" onay popup'ı + ardından Geri Al bildirimi) ---
-      if (btn.classList.contains('block-btn-action') && btn.closest('.block-header')) {
+      if (btn.dataset.action === 'delete' && btn.classList.contains('block-btn-action') && btn.closest('.block-header')) {
         const blockId = frame.dataset.id;
         const blockData = state.blocks.find(b => b.id == blockId);
         const isNote = blockData && blockData.type === 'note';
@@ -3585,6 +3670,8 @@ const Pages = (() => {
                     width: blockData.width,
                     height: blockData.height,
                     columns: blockData.columns,
+                    is_completed: blockData.is_completed ? 1 : 0,
+                    completed_at: blockData.completed_at || null,
                     tasks: blockData.tasks || []
                   });
                   await start();

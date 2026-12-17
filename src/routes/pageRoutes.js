@@ -712,9 +712,15 @@ pagesRouter.get('/:id/export/excel', (req, res) => {
       const noteTitle = (block.title || '').trim() || tr(`Not ${bIdx + 1}`, `Note ${bIdx + 1}`);
       const noteCreated = formatReportDate(block.created_at, tz, tzOffsetMin, lang);
       const noteUpdated = formatReportDate(block.updated_at, tz, tzOffsetMin, lang);
+      const noteCompleted = block.is_completed
+        ? formatReportDate(block.completed_at || block.updated_at, tz, tzOffsetMin, lang)
+        : '';
+      const noteStatusPart = block.is_completed
+        ? tr(`   •   Durum: Tamamlandı ✔ (${noteCompleted || '—'})`, `   •   Status: Completed ✔ (${noteCompleted || '—'})`)
+        : '';
       const noteMeta = tr(
-        `Sayfa: ${pageTitle}   •   Oluşturulma: ${noteCreated || '—'}   •   Son Güncelleme: ${noteUpdated || '—'}`,
-        `Page: ${pageTitle}   •   Created: ${noteCreated || '—'}   •   Updated: ${noteUpdated || '—'}`
+        `Sayfa: ${pageTitle}   •   Oluşturulma: ${noteCreated || '—'}   •   Son Güncelleme: ${noteUpdated || '—'}${noteStatusPart}`,
+        `Page: ${pageTitle}   •   Created: ${noteCreated || '—'}   •   Updated: ${noteUpdated || '—'}${noteStatusPart}`
       );
 
       const rows = [
@@ -940,9 +946,12 @@ function insertRestoredBlock(pageId, userId, b) {
     pageId
   );
 
+  const blockCompleted = b.is_completed ? 1 : 0;
+  const blockCompletedAt = blockCompleted ? safeIso(b.completed_at, new Date().toISOString()) : null;
+
   const result = execute(
-    `INSERT INTO blocks (user_id, page_id, type, title, content, position, color, pos_x, pos_y, font_size, is_bold, is_italic, width, height, columns)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO blocks (user_id, page_id, type, title, content, position, color, pos_x, pos_y, font_size, is_bold, is_italic, width, height, columns, is_completed, completed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     userId,
     pageId,
     type,
@@ -957,7 +966,9 @@ function insertRestoredBlock(pageId, userId, b) {
     b.is_italic ? 1 : 0,
     clampInt(b.width, 240, 2400, null),
     clampInt(b.height, 110, 3000, null),
-    clampInt(b.columns !== undefined && b.columns !== null ? b.columns : 1, 1, 3, 1)
+    clampInt(b.columns !== undefined && b.columns !== null ? b.columns : 1, 1, 3, 1),
+    blockCompleted,
+    blockCompletedAt
   );
 
   const blockId = result.lastInsertRowid;
@@ -1024,7 +1035,7 @@ function clampInt(value, min, max, fallback = null) {
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 }
 
-// PUT /api/blocks/:id ({ title?, content?, pos_x?, pos_y?, color?, font_size?, is_bold?, is_italic?, width?, height?, columns? })
+// PUT /api/blocks/:id ({ title?, content?, pos_x?, pos_y?, color?, font_size?, is_bold?, is_italic?, width?, height?, columns?, is_completed?, completed_at? })
 blocksRouter.put('/:id', (req, res) => {
   try {
     const userId = req.user.id;
@@ -1053,10 +1064,21 @@ blocksRouter.put('/:id', (req, res) => {
     const height = req.body.height !== undefined ? clampInt(req.body.height, 110, 3000, null) : block.height;
     const columns = req.body.columns !== undefined ? clampInt(req.body.columns, 1, 3, 1) : (block.columns || 1);
 
+    // Tamamlanma durumu (özellikle not çerçeveleri için)
+    let isCompleted = block.is_completed ? 1 : 0;
+    let completedAt = block.completed_at || null;
+    if (req.body.is_completed !== undefined) {
+      isCompleted = req.body.is_completed ? 1 : 0;
+      completedAt = isCompleted
+        ? safeIso(req.body.completed_at, block.completed_at || new Date().toISOString())
+        : null;
+    }
+
     execute(
       `UPDATE blocks
        SET title = ?, content = ?, pos_x = ?, pos_y = ?, color = ?,
-           font_size = ?, is_bold = ?, is_italic = ?, width = ?, height = ?, columns = ?, updated_at = ?
+           font_size = ?, is_bold = ?, is_italic = ?, width = ?, height = ?, columns = ?,
+           is_completed = ?, completed_at = ?, updated_at = ?
        WHERE id = ? AND user_id = ?`,
       title,
       content,
@@ -1069,6 +1091,8 @@ blocksRouter.put('/:id', (req, res) => {
       width,
       height,
       columns,
+      isCompleted,
+      completedAt,
       new Date().toISOString(),
       block.id,
       userId
@@ -1103,14 +1127,14 @@ blocksRouter.delete('/:id', (req, res) => {
 blocksRouter.post('/restore', (req, res) => {
   try {
     const userId = req.user.id;
-    const { page_id, type, title, content, color, pos_x, pos_y, font_size, is_bold, is_italic, width, height, columns, tasks } = req.body;
+    const { page_id, type, title, content, color, pos_x, pos_y, font_size, is_bold, is_italic, width, height, columns, is_completed, completed_at, tasks } = req.body;
 
     const page = queryOne('SELECT id FROM pages WHERE id = ? AND user_id = ?', page_id, userId);
     if (!page) {
       return res.status(404).json({ success: false, error: 'Geri alınacak sayfa bulunamadı.' });
     }
 
-    const blockId = insertRestoredBlock(page.id, userId, { type, title, content, color, pos_x, pos_y, font_size, is_bold, is_italic, width, height, columns, tasks });
+    const blockId = insertRestoredBlock(page.id, userId, { type, title, content, color, pos_x, pos_y, font_size, is_bold, is_italic, width, height, columns, is_completed, completed_at, tasks });
     const block = queryOne('SELECT * FROM blocks WHERE id = ?', blockId);
     block.tasks = [];
 

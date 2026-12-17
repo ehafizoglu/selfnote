@@ -920,10 +920,13 @@ router.post('/import', (req, res) => {
       const posX = b.pos_x !== undefined && b.pos_x !== null && Number.isFinite(Number(b.pos_x)) ? Number(b.pos_x) : null;
       const posY = b.pos_y !== undefined && b.pos_y !== null && Number.isFinite(Number(b.pos_y)) ? Number(b.pos_y) : null;
 
+      const blockCompleted = b.is_completed ? 1 : 0;
+      const blockCompletedAt = blockCompleted ? safeIso(b.completed_at, nowIso) : null;
+
       const resBlock = execute(
         `INSERT INTO blocks
-           (user_id, page_id, type, title, content, position, color, pos_x, pos_y, font_size, is_bold, is_italic, width, height, columns, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (user_id, page_id, type, title, content, position, color, pos_x, pos_y, font_size, is_bold, is_italic, width, height, columns, is_completed, completed_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         userId,
         targetPageId,
         type,
@@ -939,6 +942,8 @@ router.post('/import', (req, res) => {
         clampInt(b.width, 240, 2400, null),
         clampInt(b.height, 110, 3000, null),
         clampInt(b.columns !== undefined && b.columns !== null ? b.columns : 1, 1, 3, 1),
+        blockCompleted,
+        blockCompletedAt,
         safeIso(b.created_at, nowIso),
         safeIso(b.updated_at, nowIso)
       );
