@@ -885,6 +885,66 @@ const Pages = (() => {
     return state.selectedTags.length > 0;
   }
 
+  function resolveTagNameById(tagId) {
+    const numId = Number(tagId);
+    const known = state.tags.find(t => Number(t.id) === numId);
+    if (known && known.name) return known.name;
+    for (const b of state.blocks) {
+      if (b.type !== 'list') continue;
+      for (const task of (b.tasks || [])) {
+        const found = (task.tags || []).find(tg => Number(tg.id) === numId);
+        if (found && found.name) return found.name;
+      }
+    }
+    return '';
+  }
+
+  function getSelectedTagNames() {
+    const names = [];
+    const seen = new Set();
+    for (const id of state.selectedTags) {
+      const name = cleanTagName(resolveTagNameById(id));
+      if (name && !seen.has(name.toLowerCase())) {
+        seen.add(name.toLowerCase());
+        names.push(name);
+      }
+    }
+    return names;
+  }
+
+  function mergeUniqueTags(baseNames, extraNames) {
+    const merged = [];
+    const seen = new Set();
+    for (const raw of [...(baseNames || []), ...(extraNames || [])]) {
+      const name = cleanTagName(raw);
+      if (name && !seen.has(name.toLowerCase())) {
+        seen.add(name.toLowerCase());
+        merged.push(name);
+      }
+    }
+    return merged;
+  }
+
+  function getAddTaskPlaceholder() {
+    const activeNames = getSelectedTagNames();
+    if (activeNames.length > 0) {
+      const tagList = activeNames.map(n => `#${n}`).join(', ');
+      return L(
+        `Görev ekle (otomatik: ${tagList}), Enter'a basın...`,
+        `Add a task (auto: ${tagList}), press Enter...`
+      );
+    }
+    return L("Görev ekle (#etiket destekler), Enter'a basın...", "Add a task (#tags work), press Enter...");
+  }
+
+  function syncAddTaskPlaceholders() {
+    if (!els || !els.blocksList) return;
+    const ph = getAddTaskPlaceholder();
+    els.blocksList.querySelectorAll('.add-task-input').forEach(inp => {
+      inp.placeholder = ph;
+    });
+  }
+
   function findTaskByIdInBlocks(taskId) {
     if (!taskId) return null;
     for (const b of state.blocks) {
@@ -1561,6 +1621,7 @@ const Pages = (() => {
     if (els.tagFilterClear) {
       els.tagFilterClear.classList.toggle('hidden', !active);
     }
+    syncAddTaskPlaceholders();
   }
 
   async function selectPage(id) {
@@ -1738,7 +1799,7 @@ const Pages = (() => {
       listBody.className = 'block-list-body';
       listBody.innerHTML = `
         <div class="add-task-bar">
-          <input class="add-task-input" placeholder="${L("Görev ekle (#etiket destekler), Enter'a basın...", "Add a task (#tags work), press Enter...")}" maxlength="200">
+          <input class="add-task-input" placeholder="${escAttr(getAddTaskPlaceholder())}" maxlength="200">
         </div>
         <div class="block-tasks cols-${cols}"></div>
       `;
@@ -4360,16 +4421,18 @@ const Pages = (() => {
 
     try {
       let hadTags = false;
+      const selectedFilterTags = getSelectedTagNames();
       // Sondan başa ekleyerek çoklu yapıştırmada da üstte orijinal sırasını (A, B, C) koru
       for (let i = titles.length - 1; i >= 0; i--) {
         const parsed = extractInlineTags(titles[i]);
         if (parsed.tags.length) hadTags = true;
+        const mergedTags = mergeUniqueTags(selectedFilterTags, parsed.tags);
         const res = await API.createTask({
           title: parsed.title,
           block_id: frame.dataset.id,
           category,
           priority,
-          tags: parsed.tags
+          tags: mergedTags
         });
         if (block && res && res.task) {
           if (!Array.isArray(block.tasks)) block.tasks = [];
