@@ -5,6 +5,8 @@ const { attachTagsToTasks, syncTaskTags } = require('../utils/tags');
 const { attachNotesToTasks, insertRestoredTaskNotes } = require('../utils/taskNotes');
 const { computePagePerformance } = require('../utils/performance');
 const { buildWorkbookXlsx } = require('../utils/xlsxBuilder');
+const { VALID_SHARE_PERMISSIONS, normalizeSharePermission, getBlockAccess } = require('../utils/shareAuth');
+const { logBlockHistory, getBlockHistory, describeTextFormat } = require('../utils/blockHistory');
 
 const pagesRouter = express.Router();
 pagesRouter.use(authenticateToken);
@@ -26,7 +28,7 @@ function touchPage(pageId, userId) {
 // PAGES
 // ==========================================
 
-// GET / (list all pages of user, ordered)
+// GET / (list all pages of user, ordered, plus shared frame count)
 pagesRouter.get('/', (req, res) => {
   try {
     const userId = req.user.id;
@@ -35,7 +37,12 @@ pagesRouter.get('/', (req, res) => {
        FROM pages p WHERE p.user_id = ? ORDER BY p.position ASC, p.id ASC`,
       userId
     );
-    return res.json({ success: true, pages });
+    const sharedRow = queryOne(
+      'SELECT COUNT(*) AS cnt FROM block_shares WHERE shared_with_user_id = ?',
+      userId
+    );
+    const shared_count = sharedRow ? Number(sharedRow.cnt) : 0;
+    return res.json({ success: true, pages, shared_count });
   } catch (err) {
     console.error('List pages error:', err);
     return res.status(500).json({ success: false, error: 'Sayfalar yüklenemedi.' });
@@ -71,7 +78,7 @@ pagesRouter.post('/', (req, res) => {
 });
 
 // Helper: load all tasks for list blocks in a single SQL query (eliminates N+1)
-function attachTasksToBlocks(blocks, userId, { includeNotes = true } = {}) {
+function attachTasksToBlocks(blocks, userId, { includeNotes = true, ignoreUserFilter = false } = {}) {
   const byBlock = new Map();
   const listIds = [];
   for (const b of blocks) {
@@ -84,13 +91,20 @@ function attachTasksToBlocks(blocks, userId, { includeNotes = true } = {}) {
   if (listIds.length === 0) return blocks;
 
   const placeholders = listIds.map(() => '?').join(',');
-  const allTasks = queryAll(
-    `SELECT * FROM tasks
-     WHERE user_id = ? AND block_id IN (${placeholders})
-     ORDER BY is_completed ASC, position ASC, created_at ASC, id ASC`,
-    userId,
-    ...listIds
-  );
+  const allTasks = ignoreUserFilter
+    ? queryAll(
+        `SELECT * FROM tasks
+         WHERE block_id IN (${placeholders})
+         ORDER BY is_completed ASC, position ASC, created_at ASC, id ASC`,
+        ...listIds
+      )
+    : queryAll(
+        `SELECT * FROM tasks
+         WHERE user_id = ? AND block_id IN (${placeholders})
+         ORDER BY is_completed ASC, position ASC, created_at ASC, id ASC`,
+        userId,
+        ...listIds
+      );
   for (const t of allTasks) {
     const arr = byBlock.get(t.block_id);
     if (arr) arr.push(t);
@@ -110,7 +124,10 @@ pagesRouter.get('/:id', (req, res) => {
     }
 
     const blocks = queryAll(
-      'SELECT * FROM blocks WHERE page_id = ? AND user_id = ? ORDER BY position ASC, id ASC',
+      `SELECT b.*, (SELECT COUNT(*) FROM block_shares bs WHERE bs.block_id = b.id) AS share_count
+       FROM blocks b
+       WHERE b.page_id = ? AND b.user_id = ?
+       ORDER BY b.position ASC, b.id ASC`,
       page.id,
       userId
     );
@@ -1035,13 +1052,431 @@ function clampInt(value, min, max, fallback = null) {
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 }
 
+// GET /api/blocks/shared-with-me — Frames shared read-only with the current user
+blocksRouter.get('/shared-with-me', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const rows = queryAll(
+      `SELECT b.*,
+              s.id AS share_id,
+              s.permission AS share_permission,
+              s.created_at AS shared_at,
+              u.id AS owner_id,
+              u.username AS owner_username,
+              u.display_name AS owner_display_name,
+              p.title AS source_page_title
+       FROM block_shares s
+       INNER JOIN blocks b ON b.id = s.block_id
+       INNER JOIN users u ON u.id = s.owner_user_id
+       LEFT JOIN pages p ON p.id = b.page_id
+       WHERE s.shared_with_user_id = ?
+       ORDER BY s.created_at DESC, b.id DESC`,
+      userId
+    );
+
+    const blocks = rows.map(b => {
+      const perm = normalizeSharePermission(b.share_permission, 'read');
+      return {
+        ...b,
+        is_shared: true,
+        share_permission: perm,
+        is_shared_readonly: perm === 'read'
+      };
+    });
+    attachTasksToBlocks(blocks, null, { includeNotes: true, ignoreUserFilter: true });
+    return res.json({ success: true, blocks });
+  } catch (err) {
+    console.error('Shared blocks list error:', err);
+    return res.status(500).json({ success: false, error: req.t('Paylaşılan notlar yüklenemedi.', 'Failed to load shared frames.') });
+  }
+});
+
+// GET /api/blocks/:id/shares — Owner lists users a frame is shared with
+blocksRouter.get('/:id/shares', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const block = queryOne('SELECT id FROM blocks WHERE id = ? AND user_id = ?', req.params.id, userId);
+    if (!block) {
+      return res.status(404).json({ success: false, error: req.t('Çerçeve bulunamadı.', 'Frame not found.') });
+    }
+
+    const shares = queryAll(
+      `SELECT s.id, s.shared_with_user_id AS user_id, s.permission, s.created_at,
+              u.username, u.display_name
+       FROM block_shares s
+       INNER JOIN users u ON u.id = s.shared_with_user_id
+       WHERE s.block_id = ? AND s.owner_user_id = ?
+       ORDER BY s.created_at DESC, s.id DESC`,
+      block.id,
+      userId
+    );
+    const users = queryAll(
+      `SELECT id, username, display_name
+       FROM users
+       WHERE id != ?
+       ORDER BY COALESCE(NULLIF(TRIM(display_name), ''), username) COLLATE NOCASE ASC, username COLLATE NOCASE ASC`,
+      userId
+    );
+    return res.json({ success: true, shares, users });
+  } catch (err) {
+    console.error('List block shares error:', err);
+    return res.status(500).json({ success: false, error: req.t('Paylaşım listesi alınamadı.', 'Failed to load shares.') });
+  }
+});
+
+// POST /api/blocks/:id/shares — Owner shares a frame read-only with one or multiple users
+blocksRouter.post('/:id/shares', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const block = queryOne('SELECT id FROM blocks WHERE id = ? AND user_id = ?', req.params.id, userId);
+    if (!block) {
+      return res.status(404).json({ success: false, error: req.t('Çerçeve bulunamadı.', 'Frame not found.') });
+    }
+
+    const body = req.body || {};
+    if (body.permission !== undefined && !VALID_SHARE_PERMISSIONS.includes(String(body.permission).trim().toLowerCase())) {
+      return res.status(400).json({ success: false, error: req.t('Geçersiz paylaşım yetkisi.', 'Invalid share permission.') });
+    }
+    const perm = normalizeSharePermission(body.permission, 'read');
+    const hasBatch = Array.isArray(body.user_ids) || Array.isArray(body.usernames);
+
+    if (hasBatch) {
+      const targetIds = new Set();
+      if (Array.isArray(body.user_ids)) {
+        for (const rawId of body.user_ids) {
+          const id = Number(rawId);
+          if (Number.isInteger(id) && id > 0 && id !== Number(userId)) {
+            const u = queryOne('SELECT id FROM users WHERE id = ?', id);
+            if (u) targetIds.add(u.id);
+          }
+        }
+      }
+      if (Array.isArray(body.usernames)) {
+        for (const rawName of body.usernames) {
+          const name = typeof rawName === 'string' ? rawName.trim().replace(/^@+/, '') : '';
+          if (!name) continue;
+          const u = queryOne('SELECT id FROM users WHERE username = ? COLLATE NOCASE', name);
+          if (u && Number(u.id) !== Number(userId)) targetIds.add(u.id);
+        }
+      }
+
+      if (targetIds.size === 0) {
+        return res.status(400).json({ success: false, error: req.t('Paylaşılacak geçerli kullanıcı seçilmedi.', 'No valid users selected to share with.') });
+      }
+
+      const added = [];
+      for (const targetId of targetIds) {
+        const existing = queryOne(
+          'SELECT id FROM block_shares WHERE block_id = ? AND shared_with_user_id = ?',
+          block.id,
+          targetId
+        );
+        if (existing) continue;
+
+        const ins = execute(
+          `INSERT INTO block_shares (block_id, owner_user_id, shared_with_user_id, permission)
+           VALUES (?, ?, ?, ?)`,
+          block.id,
+          userId,
+          targetId,
+          perm
+        );
+        const createdShare = queryOne(
+          `SELECT s.id, s.shared_with_user_id AS user_id, s.permission, s.created_at,
+                  u.username, u.display_name
+           FROM block_shares s
+           INNER JOIN users u ON u.id = s.shared_with_user_id
+           WHERE s.id = ?`,
+          ins.lastInsertRowid
+        );
+        if (createdShare) {
+          added.push(createdShare);
+          logBlockHistory({
+            blockId: block.id,
+            userId,
+            action: 'share_added',
+            targetTitle: '@' + createdShare.username,
+            newValue: perm,
+            force: true
+          });
+        }
+      }
+
+      const shares = queryAll(
+        `SELECT s.id, s.shared_with_user_id AS user_id, s.permission, s.created_at,
+                u.username, u.display_name
+         FROM block_shares s
+         INNER JOIN users u ON u.id = s.shared_with_user_id
+         WHERE s.block_id = ? AND s.owner_user_id = ?
+         ORDER BY s.created_at DESC, s.id DESC`,
+        block.id,
+        userId
+      );
+      return res.status(201).json({
+        success: true,
+        share: added[0] || null,
+        added,
+        shares,
+        share_count: shares.length
+      });
+    }
+
+    const rawUsername = typeof body.username === 'string' ? body.username.trim().replace(/^@+/, '') : '';
+    if (!rawUsername) {
+      return res.status(400).json({ success: false, error: req.t('Kullanıcı adı gereklidir.', 'Username is required.') });
+    }
+
+    const target = queryOne('SELECT id, username, display_name FROM users WHERE username = ? COLLATE NOCASE', rawUsername);
+    if (!target) {
+      return res.status(404).json({ success: false, error: req.t(`"${rawUsername}" kullanıcısı bulunamadı.`, `User "${rawUsername}" not found.`) });
+    }
+    if (Number(target.id) === Number(userId)) {
+      return res.status(400).json({ success: false, error: req.t('Kendi çerçevenizi kendinizle paylaşamazsınız.', 'You cannot share a frame with yourself.') });
+    }
+
+    const existing = queryOne(
+      'SELECT id FROM block_shares WHERE block_id = ? AND shared_with_user_id = ?',
+      block.id,
+      target.id
+    );
+    if (existing) {
+      return res.status(400).json({ success: false, error: req.t(`Bu çerçeve zaten @${target.username} ile paylaşılmış.`, `Already shared with @${target.username}.`) });
+    }
+
+    const ins = execute(
+      `INSERT INTO block_shares (block_id, owner_user_id, shared_with_user_id, permission)
+       VALUES (?, ?, ?, ?)`,
+      block.id,
+      userId,
+      target.id,
+      perm
+    );
+
+    const share = queryOne(
+      `SELECT s.id, s.shared_with_user_id AS user_id, s.permission, s.created_at,
+              u.username, u.display_name
+       FROM block_shares s
+       INNER JOIN users u ON u.id = s.shared_with_user_id
+       WHERE s.id = ?`,
+      ins.lastInsertRowid
+    );
+    if (share) {
+      logBlockHistory({
+        blockId: block.id,
+        userId,
+        action: 'share_added',
+        targetTitle: '@' + share.username,
+        newValue: perm,
+        force: true
+      });
+    }
+    const shares = queryAll(
+      `SELECT s.id, s.shared_with_user_id AS user_id, s.permission, s.created_at,
+              u.username, u.display_name
+       FROM block_shares s
+       INNER JOIN users u ON u.id = s.shared_with_user_id
+       WHERE s.block_id = ? AND s.owner_user_id = ?
+       ORDER BY s.created_at DESC, s.id DESC`,
+      block.id,
+      userId
+    );
+    return res.status(201).json({ success: true, share, shares, share_count: shares.length });
+  } catch (err) {
+    console.error('Create block share error:', err);
+    return res.status(500).json({ success: false, error: req.t('Paylaşım oluşturulamadı.', 'Failed to share frame.') });
+  }
+});
+
+// PUT /api/blocks/:id/shares/:targetUserId — Owner updates a recipient's permission level
+blocksRouter.put('/:id/shares/:targetUserId', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const block = queryOne('SELECT id FROM blocks WHERE id = ? AND user_id = ?', req.params.id, userId);
+    if (!block) {
+      return res.status(404).json({ success: false, error: req.t('Çerçeve bulunamadı.', 'Frame not found.') });
+    }
+
+    const rawPerm = req.body && typeof req.body.permission === 'string' ? req.body.permission.trim().toLowerCase() : '';
+    if (!VALID_SHARE_PERMISSIONS.includes(rawPerm)) {
+      return res.status(400).json({ success: false, error: req.t('Geçersiz paylaşım yetkisi.', 'Invalid share permission.') });
+    }
+
+    const prevShare = queryOne(
+      'SELECT permission FROM block_shares WHERE block_id = ? AND owner_user_id = ? AND shared_with_user_id = ?',
+      block.id,
+      userId,
+      req.params.targetUserId
+    );
+    const upd = execute(
+      `UPDATE block_shares
+       SET permission = ?
+       WHERE block_id = ? AND owner_user_id = ? AND shared_with_user_id = ?`,
+      rawPerm,
+      block.id,
+      userId,
+      req.params.targetUserId
+    );
+    if (!upd.changes) {
+      return res.status(404).json({ success: false, error: req.t('Paylaşım kaydı bulunamadı.', 'Share record not found.') });
+    }
+
+    const share = queryOne(
+      `SELECT s.id, s.shared_with_user_id AS user_id, s.permission, s.created_at,
+              u.username, u.display_name
+       FROM block_shares s
+       INNER JOIN users u ON u.id = s.shared_with_user_id
+       WHERE s.block_id = ? AND s.owner_user_id = ? AND s.shared_with_user_id = ?`,
+      block.id,
+      userId,
+      req.params.targetUserId
+    );
+    if (share && prevShare && prevShare.permission !== rawPerm) {
+      logBlockHistory({
+        blockId: block.id,
+        userId,
+        action: 'share_updated',
+        targetTitle: '@' + share.username,
+        oldValue: prevShare.permission,
+        newValue: rawPerm,
+        force: true
+      });
+    }
+    return res.json({ success: true, share });
+  } catch (err) {
+    console.error('Update block share error:', err);
+    return res.status(500).json({ success: false, error: req.t('Paylaşım yetkisi güncellenemedi.', 'Failed to update share permission.') });
+  }
+});
+
+// DELETE /api/blocks/:id/shares/:targetUserId — Owner revokes share
+blocksRouter.delete('/:id/shares/:targetUserId', (req, res) => {
+  try {
+    const userId = req.user.id;
+    const block = queryOne('SELECT id FROM blocks WHERE id = ? AND user_id = ?', req.params.id, userId);
+    if (!block) {
+      return res.status(404).json({ success: false, error: req.t('Çerçeve bulunamadı.', 'Frame not found.') });
+    }
+
+    const prevShare = queryOne(
+      `SELECT s.permission, u.username
+       FROM block_shares s
+       INNER JOIN users u ON u.id = s.shared_with_user_id
+       WHERE s.block_id = ? AND s.owner_user_id = ? AND s.shared_with_user_id = ?`,
+      block.id,
+      userId,
+      req.params.targetUserId
+    );
+    const del = execute(
+      'DELETE FROM block_shares WHERE block_id = ? AND owner_user_id = ? AND shared_with_user_id = ?',
+      block.id,
+      userId,
+      req.params.targetUserId
+    );
+    if (del.changes && prevShare) {
+      logBlockHistory({
+        blockId: block.id,
+        userId,
+        action: 'share_removed',
+        targetTitle: '@' + prevShare.username,
+        oldValue: prevShare.permission,
+        force: true
+      });
+    }
+    const countRow = queryOne('SELECT COUNT(*) AS cnt FROM block_shares WHERE block_id = ?', block.id);
+    return res.json({ success: true, share_count: countRow ? Number(countRow.cnt) : 0 });
+  } catch (err) {
+    console.error('Delete block share error:', err);
+    return res.status(500).json({ success: false, error: req.t('Paylaşım kaldırılamadı.', 'Failed to remove share.') });
+  }
+});
+
+// GET /api/blocks/:id/history — Change history for a shared frame (owner + any shared recipient)
+blocksRouter.get('/:id/history', (req, res) => {
+  try {
+    const access = getBlockAccess(req.params.id, req.user.id);
+    if (!access || !access.canRead) {
+      return res.status(404).json({ success: false, error: req.t('Çerçeve bulunamadı.', 'Frame not found.') });
+    }
+    const { history, total } = getBlockHistory(access.block.id, {
+      limit: req.query.limit,
+      offset: req.query.offset
+    });
+    return res.json({
+      success: true,
+      block: {
+        id: access.block.id,
+        title: access.block.title,
+        type: access.block.type
+      },
+      history,
+      total
+    });
+  } catch (err) {
+    console.error('Get block history error:', err);
+    return res.status(500).json({ success: false, error: req.t('Tarihçe yüklenemedi.', 'Failed to load change history.') });
+  }
+});
+
 // PUT /api/blocks/:id ({ title?, content?, pos_x?, pos_y?, color?, font_size?, is_bold?, is_italic?, width?, height?, columns?, is_completed?, completed_at? })
 blocksRouter.put('/:id', (req, res) => {
   try {
     const userId = req.user.id;
-    const block = queryOne('SELECT * FROM blocks WHERE id = ? AND user_id = ?', req.params.id, userId);
-    if (!block) {
-      return res.status(404).json({ success: false, error: 'Çerçeve bulunamadı.' });
+    const access = getBlockAccess(req.params.id, userId);
+    if (!access) {
+      return res.status(404).json({ success: false, error: req.t('Çerçeve bulunamadı.', 'Frame not found.') });
+    }
+
+    const block = access.block;
+    if (!access.isOwner) {
+      // Shared editors / full-control collaborators may only edit note content and text formatting
+      if (!access.canEdit || block.type !== 'note') {
+        return res.status(403).json({ success: false, error: req.t('Bu çerçeveyi düzenleme yetkiniz yok.', 'You do not have permission to edit this frame.') });
+      }
+      const content = req.body.content !== undefined && req.body.content !== null
+        ? String(req.body.content)
+        : block.content;
+      const fontSize = req.body.font_size !== undefined ? normalizeFontSize(req.body.font_size) : block.font_size;
+      const boldVal = req.body.is_bold !== undefined ? (req.body.is_bold ? 1 : 0) : (block.is_bold ? 1 : 0);
+      const italicVal = req.body.is_italic !== undefined ? (req.body.is_italic ? 1 : 0) : (block.is_italic ? 1 : 0);
+
+      execute(
+        `UPDATE blocks
+         SET content = ?, font_size = ?, is_bold = ?, is_italic = ?, updated_at = ?
+         WHERE id = ? AND user_id = ?`,
+        content,
+        fontSize,
+        boldVal,
+        italicVal,
+        new Date().toISOString(),
+        block.id,
+        access.ownerUserId
+      );
+
+      const prevContent = block.content || '';
+      const fmtChanged = fontSize !== block.font_size || boldVal !== (block.is_bold ? 1 : 0) || italicVal !== (block.is_italic ? 1 : 0);
+      if (content !== prevContent) {
+        logBlockHistory({
+          blockId: block.id,
+          userId,
+          action: 'note_edited',
+          targetTitle: block.title,
+          oldValue: prevContent,
+          newValue: content,
+          coalesceSec: 60
+        });
+      } else if (fmtChanged) {
+        logBlockHistory({
+          blockId: block.id,
+          userId,
+          action: 'frame_format_changed',
+          targetTitle: block.title,
+          oldValue: describeTextFormat(block.font_size, block.is_bold, block.is_italic),
+          newValue: describeTextFormat(fontSize, boldVal, italicVal)
+        });
+      }
+
+      const updated = queryOne('SELECT * FROM blocks WHERE id = ?', block.id);
+      return res.json({ success: true, block: updated });
     }
 
     const title = req.body.title !== undefined && req.body.title !== null && req.body.title.trim()
@@ -1097,6 +1532,50 @@ blocksRouter.put('/:id', (req, res) => {
       block.id,
       userId
     );
+
+    const prevTitle = block.title || '';
+    const prevContent = block.content || '';
+    const prevCompleted = block.is_completed ? 1 : 0;
+    const fmtChanged = fontSize !== block.font_size || boldVal !== (block.is_bold ? 1 : 0) || italicVal !== (block.is_italic ? 1 : 0);
+
+    if (title !== prevTitle) {
+      logBlockHistory({
+        blockId: block.id,
+        userId,
+        action: 'frame_renamed',
+        oldValue: prevTitle,
+        newValue: title
+      });
+    }
+    if (block.type === 'note' && content !== prevContent) {
+      logBlockHistory({
+        blockId: block.id,
+        userId,
+        action: 'note_edited',
+        targetTitle: title,
+        oldValue: prevContent,
+        newValue: content,
+        coalesceSec: 60
+      });
+    }
+    if (isCompleted !== prevCompleted) {
+      logBlockHistory({
+        blockId: block.id,
+        userId,
+        action: isCompleted ? 'note_completed' : 'note_reopened',
+        targetTitle: title
+      });
+    }
+    if (fmtChanged && content === prevContent) {
+      logBlockHistory({
+        blockId: block.id,
+        userId,
+        action: 'frame_format_changed',
+        targetTitle: title,
+        oldValue: describeTextFormat(block.font_size, block.is_bold, block.is_italic),
+        newValue: describeTextFormat(fontSize, boldVal, italicVal)
+      });
+    }
 
     const updated = queryOne('SELECT * FROM blocks WHERE id = ?', block.id);
     return res.json({ success: true, block: updated });

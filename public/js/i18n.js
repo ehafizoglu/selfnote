@@ -134,7 +134,21 @@ const I18N = (() => {
   "Hesap menüsü": "Account menu",
   "Çıkış": "Sign out",
   "Çıkış Yap": "Sign out",
-  "Kullanıcı": "User"
+  "Kullanıcı": "User",
+  "👥 Çerçeveyi Paylaş": "👥 Share Frame",
+  "🛡️ Her kullanıcı için yetki düzeyi seçebilirsiniz. Çerçevenin kendisi hiçbir paylaşılan kullanıcı tarafından silinemez.": "🛡️ Choose a permission level per user. Shared users can never delete the frame itself.",
+  "Yetki düzeyi": "Permission level",
+  "🔒 Salt Okunur (Viewer)": "🔒 Read-only (Viewer)",
+  "💬 Yorumcu (Sadece Not)": "💬 Commenter (Notes only)",
+  "✏️ Düzenleyici (Ekle/Sil Yok)": "✏️ Editor (No add/delete)",
+  "⚡ Tam Kontrol (Görev Ekle/Sil)": "⚡ Full Control (Tasks)",
+  "Kullanıcı Seç": "Select Users",
+  "Seçilenlerle Paylaş": "Share with Selected",
+  "Listede ara...": "Filter users...",
+  "Paylaşılan Kişiler": "Shared With",
+  "🕒 Değişiklik Tarihçesi": "🕒 Change History",
+  "Tarihçeyi yenile": "Refresh history",
+  "Kullanıcıya göre filtrele": "Filter by user"
 };
   const slots = [];
   // Yalnızca sayfadaki sabit metinler kaydedilir (kullanıcı verisi henüz çizilmemişken)

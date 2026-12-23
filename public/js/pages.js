@@ -15,6 +15,7 @@ const Pages = (() => {
   const TAG_MODE_KEY = 'selfnote_tag_mode';
   const TAG_COMPLETED_KEY = 'selfnote_tag_include_completed';
   const SIDEBAR_MODE_KEY = 'selfnote_sidebar_mode';
+  const SHARED_FRAME_SIZES_KEY = 'selfnote_shared_frame_sizes_v1';
 
   // Varsayılan grid yerleşimi (dinamik: ekran genişliğine göre hesaplanır)
   const GRID = { cols: 3, frameW: 460, colW: 472, rowH: 360, gap: 12, margin: 10 };
@@ -22,6 +23,7 @@ const Pages = (() => {
   const savedSidebarMode = localStorage.getItem(SIDEBAR_MODE_KEY);
   const state = {
     pages: [],
+    sharedCount: 0,
     activeId: null,
     activePage: null,
     blocks: [],
@@ -182,13 +184,33 @@ const Pages = (() => {
       blocksList: document.getElementById('blocks-list'),
       headerAddFrames: document.getElementById('header-add-frames'),
       addNoteFrameBtn: document.getElementById('add-note-frame-btn'),
-      addListFrameBtn: document.getElementById('add-list-frame-btn')
+      addListFrameBtn: document.getElementById('add-list-frame-btn'),
+      blockShareModal: document.getElementById('block-share-modal'),
+      closeBlockShareModal: document.getElementById('close-block-share-modal'),
+      doneBlockShareModal: document.getElementById('done-block-share-modal'),
+      blockShareFrameName: document.getElementById('block-share-frame-name'),
+      blockShareFilter: document.getElementById('block-share-filter'),
+      blockShareForm: document.getElementById('block-share-form'),
+      blockShareCandidates: document.getElementById('block-share-candidates'),
+      blockSharePermission: document.getElementById('block-share-permission'),
+      blockShareSubmit: document.getElementById('block-share-submit'),
+      blockShareList: document.getElementById('block-share-list'),
+      blockHistoryModal: document.getElementById('block-history-modal'),
+      closeBlockHistoryModal: document.getElementById('close-block-history-modal'),
+      doneBlockHistoryModal: document.getElementById('done-block-history-modal'),
+      refreshBlockHistoryBtn: document.getElementById('refresh-block-history-btn'),
+      blockHistoryCount: document.getElementById('block-history-count'),
+      blockHistoryFrameName: document.getElementById('block-history-frame-name'),
+      blockHistoryActorFilter: document.getElementById('block-history-actor-filter'),
+      blockHistoryList: document.getElementById('block-history-list')
     };
 
     setupSidebar();
     setupSearch();
     setupEditorEvents();
     setupTaskNotesModal();
+    setupShareModal();
+    setupHistoryModal();
     setupTagFilterBar();
     setupTagBarDragAndDrop();
     setupDragAndDrop();
@@ -203,8 +225,22 @@ const Pages = (() => {
       resizeTimer = setTimeout(() => {
         if (state.blocks.length === 0) return;
         computeGrid();
+        const visibleBlocks = state.blocks.filter(isBlockVisible);
         els.blocksList.querySelectorAll('.block-frame').forEach(f => {
           const block = state.blocks.find(b => b.id == f.dataset.id);
+          if (block && block.is_shared) {
+            const localSize = getSharedLocalSize(block.id);
+            if (!localSize || !localSize.width) {
+              f.style.width = `${GRID.frameW}px`;
+            }
+            const visIdx = visibleBlocks.indexOf(block);
+            if (visIdx >= 0) {
+              const def = defaultPos(visIdx);
+              f.style.left = `${def.x}px`;
+              f.style.top = `${def.y}px`;
+            }
+            return;
+          }
           // Kullanıcının kayıtlı genişliği varsa koru; yoksa dinamik grid genişliği uygula
           if (!block || !block.width) {
             f.style.width = `${GRID.frameW}px`;
@@ -267,9 +303,12 @@ const Pages = (() => {
   async function start(options = {}) {
     try {
       const savedId = localStorage.getItem(ACTIVE_PAGE_KEY);
+      const isSavedShared = savedId === 'shared';
       const tasks = [
         loadPages(),
-        savedId ? API.getPage(savedId).catch(() => null) : Promise.resolve(null)
+        isSavedShared
+          ? API.getSharedBlocks().catch(() => null)
+          : (savedId ? API.getPage(savedId).catch(() => null) : Promise.resolve(null))
       ];
       if (!options.sharedInit) {
         if (!state.categories.length) tasks.push(loadFrameCategories());
@@ -278,8 +317,17 @@ const Pages = (() => {
 
       const [, prefetched] = await Promise.all(tasks);
 
+      if (isSavedShared && prefetched && prefetched.success) {
+        applySharedBlocksPayload(prefetched.blocks || []);
+        return;
+      }
+
       if (state.pages.length === 0) {
-        showPagesEmpty();
+        if (state.sharedCount > 0) {
+          await selectSharedView();
+        } else {
+          showPagesEmpty();
+        }
         return;
       }
 
@@ -525,16 +573,25 @@ const Pages = (() => {
   async function loadPages() {
     const res = await API.getPages();
     state.pages = res.pages || [];
+    state.sharedCount = Number(res.shared_count || 0);
     renderTabs();
   }
 
   function restoreActivePage() {
     if (state.pages.length === 0) {
-      showPagesEmpty();
+      if (state.sharedCount > 0) {
+        selectSharedView();
+      } else {
+        showPagesEmpty();
+      }
       return;
     }
 
     const saved = localStorage.getItem(ACTIVE_PAGE_KEY);
+    if (saved === 'shared') {
+      selectSharedView();
+      return;
+    }
     const found = state.pages.find(p => p.id == saved);
     selectPage(found ? found.id : state.pages[0].id);
   }
@@ -549,6 +606,16 @@ const Pages = (() => {
       tab.textContent = page.title || L('Adsız Sayfa', "Untitled Page");
       els.pageTabs.appendChild(tab);
     });
+
+    const sharedTab = document.createElement('button');
+    sharedTab.className = `page-tab page-tab-shared ${isSharedView() ? 'active' : ''}`;
+    sharedTab.dataset.action = 'shared-view';
+    sharedTab.title = L('Diğer kullanıcıların sizinle paylaştığı salt okunur çerçeveler', 'Read-only frames shared with you by other users');
+    sharedTab.innerHTML = `
+      <span>🤝 ${escAttr(L('Paylaşılanlar', 'Shared With Me'))}</span>
+      ${state.sharedCount > 0 ? `<span class="shared-tab-count">${state.sharedCount}</span>` : ''}
+    `;
+    els.pageTabs.appendChild(sharedTab);
 
     const addTab = document.createElement('button');
     addTab.className = 'page-tab page-tab-add';
@@ -677,6 +744,23 @@ const Pages = (() => {
     });
   }
 
+  function buildHighlightedNoteHtml(text, query, activeIdx) {
+    const src = String(text || '');
+    if (!query) return UI.escapeHtml(src);
+    const hits = findNoteMatches(src, query);
+    if (!hits.length) return UI.escapeHtml(src);
+    let out = '';
+    let cursor = 0;
+    hits.forEach((h, i) => {
+      if (h.start > cursor) out += UI.escapeHtml(src.slice(cursor, h.start));
+      const cls = i === activeIdx ? 'note-search-hl current' : 'note-search-hl';
+      out += `<mark class="${cls}">${UI.escapeHtml(src.slice(h.start, h.end))}</mark>`;
+      cursor = h.end;
+    });
+    if (cursor < src.length) out += UI.escapeHtml(src.slice(cursor));
+    return out;
+  }
+
   function updateNoteFrameSearchUI(frame, block) {
     if (!frame || !block || block.type !== 'note') return;
     const fs = getFrameSearch(block.id);
@@ -691,6 +775,11 @@ const Pages = (() => {
     const totalHits = contentHits.length + (titleMatch && contentHits.length === 0 ? 1 : 0);
 
     if (fs.matchIndex >= contentHits.length) fs.matchIndex = contentHits.length > 0 ? 0 : -1;
+
+    const readonlyNote = frame.querySelector('.block-note-readonly');
+    if (readonlyNote) {
+      readonlyNote.innerHTML = buildHighlightedNoteHtml(block.content || '', effectiveQuery, fs.matchIndex);
+    }
 
     if (countEl) {
       if (!effectiveQuery) {
@@ -729,6 +818,26 @@ const Pages = (() => {
     const fs = getFrameSearch(block.id);
     const query = (fs.query || '').trim() || (state.pageSearch || '').trim();
     if (!query) return;
+
+    const readonlyNote = frame.querySelector('.block-note-readonly');
+    if (readonlyNote) {
+      const hits = findNoteMatches(block.content || '', query);
+      if (hits.length === 0) {
+        updateNoteFrameSearchUI(frame, block);
+        return;
+      }
+      if (fs.matchIndex < 0) {
+        fs.matchIndex = step >= 0 ? 0 : hits.length - 1;
+      } else {
+        fs.matchIndex = (fs.matchIndex + step + hits.length) % hits.length;
+      }
+      updateNoteFrameSearchUI(frame, block);
+      const currentMark = readonlyNote.querySelector('mark.note-search-hl.current');
+      if (currentMark && typeof currentMark.scrollIntoView === 'function') {
+        currentMark.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+      return;
+    }
 
     const textarea = frame.querySelector('.block-note-input');
     if (!textarea) return;
@@ -1574,14 +1683,15 @@ const Pages = (() => {
           ? `${tg.activeCount} open, ${tg.doneCount} completed`
           : `${tg.activeCount} open ${tg.activeCount === 1 ? 'task' : 'tasks'}`;
         pill.title = isSelected
-          ? L(`#${tg.name} filtresini kaldır (${countSummaryTr}) • Sürükleyerek sırayı değiştirebilirsin`, `Remove #${tg.name} filter (${countSummaryEn}) • Drag to reorder`)
-          : L(`#${tg.name} etiketine göre filtrele (${countSummaryTr}) • Sürükleyerek sırayı değiştirebilirsin`, `Filter by #${tg.name} (${countSummaryEn}) • Drag to reorder`);
+          ? L(`#${tg.name} filtresini kaldır (${countSummaryTr})`, `Remove #${tg.name} filter (${countSummaryEn})`)
+          : L(`#${tg.name} etiketine göre filtrele (${countSummaryTr})`, `Filter by #${tg.name} (${countSummaryEn})`);
         const countLabel = tg.activeCount > 0 ? String(tg.activeCount) : `✓ ${tg.doneCount}`;
+        const readOnlyView = isSharedView();
         pill.innerHTML = `
           ${isSelected ? '<span class="tag-pill-check">✓</span>' : ''}
           <span class="tag-pill-hash">#</span><span class="tag-pill-name">${escAttr(tg.name)}</span>
           <span class="tag-pill-count">${countLabel}</span>
-          <span class="tag-pill-edit" role="button" tabindex="0" data-tag-id="${tg.id}" title="${L("Etiketi düzenle (isim / renk / sil)", "Edit tag (name / color / delete)")}">✎</span>
+          ${readOnlyView ? '' : `<span class="tag-pill-edit" role="button" tabindex="0" data-tag-id="${tg.id}" title="${L("Etiketi düzenle (isim / renk / sil)", "Edit tag (name / color / delete)")}">✎</span>`}
         `;
         els.tagBarList.appendChild(pill);
       });
@@ -1611,17 +1721,95 @@ const Pages = (() => {
       }
     }
     if (els.tagSplitBtn) {
-      const canSplit = active && matchedTasks > 0;
-      els.tagSplitBtn.classList.remove('hidden');
-      els.tagSplitBtn.classList.toggle('ready', canSplit);
-      els.tagSplitBtn.textContent = canSplit
-        ? L(`✂️ Ayrı Görev Listesi Oluştur (${matchedTasks})`, `✂️ Split into New List (${matchedTasks})`)
-        : L('✂️ Ayrı Görev Listesi Oluştur', "✂️ Split into New List");
+      if (isSharedView()) {
+        els.tagSplitBtn.classList.add('hidden');
+      } else {
+        const canSplit = active && matchedTasks > 0;
+        els.tagSplitBtn.classList.remove('hidden');
+        els.tagSplitBtn.classList.toggle('ready', canSplit);
+        els.tagSplitBtn.textContent = canSplit
+          ? L(`✂️ Ayrı Görev Listesi Oluştur (${matchedTasks})`, `✂️ Split into New List (${matchedTasks})`)
+          : L('✂️ Ayrı Görev Listesi Oluştur', "✂️ Split into New List");
+      }
     }
     if (els.tagFilterClear) {
       els.tagFilterClear.classList.toggle('hidden', !active);
     }
     syncAddTaskPlaceholders();
+  }
+
+  function isSharedView() {
+    return state.activeId === 'shared';
+  }
+
+  function getBlockPerm(block) {
+    if (!block) return 'owner';
+    if (block.is_shared || isSharedView()) {
+      const p = String(block.share_permission || 'read').toLowerCase();
+      return ['read', 'comment', 'edit', 'full'].includes(p) ? p : 'read';
+    }
+    return 'owner';
+  }
+
+  function getBlockCaps(block) {
+    const role = getBlockPerm(block);
+    const isOwner = role === 'owner';
+    return {
+      role,
+      isOwner,
+      isShared: !isOwner,
+      canRead: true,
+      canComment: isOwner || role === 'comment' || role === 'edit' || role === 'full',
+      canEditTasks: isOwner || role === 'edit' || role === 'full',
+      canAddDeleteTasks: isOwner || role === 'full',
+      canEditNote: isOwner || role === 'edit' || role === 'full',
+      canManageFrame: isOwner
+    };
+  }
+
+  function getShareRoleIcon(role) {
+    if (role === 'comment') return '💬';
+    if (role === 'edit') return '✏️';
+    if (role === 'full') return '⚡';
+    return '🔒';
+  }
+
+  function getShareRoleLabel(role) {
+    if (role === 'comment') return L('Yorumcu', 'Commenter');
+    if (role === 'edit') return L('Düzenleyici', 'Editor');
+    if (role === 'full') return L('Tam Kontrol', 'Full Control');
+    return L('Salt Okunur', 'Read-only');
+  }
+
+  function applySharedBlocksPayload(blocks) {
+    state.activeId = 'shared';
+    state.activePage = { id: 'shared', title: L('Paylaşılanlar', 'Shared With Me') };
+    state.blocks = (blocks || []).map(b => {
+      const perm = ['read', 'comment', 'edit', 'full'].includes(String(b.share_permission || '').toLowerCase())
+        ? String(b.share_permission).toLowerCase()
+        : 'read';
+      return { ...b, is_shared: true, share_permission: perm, is_shared_readonly: perm === 'read' };
+    });
+    state.sharedCount = state.blocks.length;
+    localStorage.setItem(ACTIVE_PAGE_KEY, 'shared');
+    renderTabs();
+    renderPage();
+  }
+
+  async function selectSharedView() {
+    try {
+      const pageChanged = state.activeId !== 'shared';
+      if (pageChanged) {
+        state.selectedTags = [];
+        state.pageSearch = '';
+        state.frameSearch = {};
+        if (els.pageSearchInput) els.pageSearchInput.value = '';
+      }
+      const res = await API.getSharedBlocks();
+      applySharedBlocksPayload(res.blocks || []);
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+    }
   }
 
   async function selectPage(id) {
@@ -1666,16 +1854,42 @@ const Pages = (() => {
   function renderPage() {
     els.pagesEmpty.classList.add('hidden');
     els.pageEditor.classList.remove('hidden');
-    const title = state.activePage.title || '';
+    const shared = isSharedView();
+    const title = shared
+      ? L('Paylaşılanlar', 'Shared With Me')
+      : ((state.activePage && state.activePage.title) || '');
     els.pageTitleInput.value = title;
-    if (els.sidebarPageControls) els.sidebarPageControls.classList.remove('hidden');
+    if (els.sidebarPageControls) els.sidebarPageControls.classList.toggle('hidden', shared);
     if (els.headerActivePage) {
-      els.headerActivePage.textContent = title || L('Adsız Sayfa', "Untitled Page");
+      els.headerActivePage.textContent = shared
+        ? `🤝 ${L('Paylaşılanlar', 'Shared With Me')}`
+        : (title || L('Adsız Sayfa', "Untitled Page"));
       els.headerActivePage.classList.remove('hidden');
     }
-    if (els.exportExcelBtn) els.exportExcelBtn.classList.remove('hidden');
-    if (els.headerAddFrames) els.headerAddFrames.classList.remove('hidden');
-    if (els.headerArrangeBtn) els.headerArrangeBtn.classList.remove('hidden');
+    if (els.exportExcelBtn) els.exportExcelBtn.classList.toggle('hidden', shared);
+    if (els.headerAddFrames) els.headerAddFrames.classList.toggle('hidden', shared);
+    if (els.headerArrangeBtn) els.headerArrangeBtn.classList.toggle('hidden', shared);
+
+    // Show/hide read-only banner above canvas when viewing shared frames
+    let banner = document.getElementById('shared-readonly-banner');
+    if (shared) {
+      if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'shared-readonly-banner';
+        banner.className = 'shared-readonly-banner';
+        els.blocksList.parentNode.insertBefore(banner, els.blocksList);
+      }
+      banner.innerHTML = `
+        <span>🤝 <strong>${escAttr(L('Paylaşılan Çerçeveler', 'Shared Frames'))}:</strong> ${escAttr(L('Her çerçeveye verilen yetkiye göre (Salt Okunur, Yorumcu, Düzenleyici veya Tam Kontrol) erişebilirsiniz. Çerçeve silme her zaman kapalıdır.', 'Access depends on the permission granted per frame (Read-only, Commenter, Editor, or Full Control). Frame deletion is always disabled.'))}</span>
+        <button type="button" class="btn btn-outline btn-sm" id="shared-refresh-btn">↻ ${escAttr(L('Yenile', 'Refresh'))}</button>
+      `;
+      banner.classList.remove('hidden');
+      const refBtn = document.getElementById('shared-refresh-btn');
+      if (refBtn) refBtn.onclick = () => selectSharedView();
+    } else if (banner) {
+      banner.classList.add('hidden');
+    }
+
     renderTagFilterBar();
     updateGlobalSearchCounter();
     renderBlocks();
@@ -1690,9 +1904,15 @@ const Pages = (() => {
     if (visibleBlocks.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'blocks-empty';
-      empty.innerHTML = state.blocks.length > 0 && !state.tagIncludeCompleted
-        ? L('<p>Tüm notlar tamamlandı olarak işaretlendi.</p><p>Görmek için yukarıdan <strong>✓ Tamamlananlar</strong>ı seçin.</p>', '<p>All notes are marked completed.</p><p>Enable <strong>✓ Completed</strong> above to view them.</p>')
-        : L('<p>Henüz çerçeve yok.</p><p>Üstteki <strong>Not Ekle</strong> veya <strong>Liste Ekle</strong> butonlarından yeni çerçeve ekleyin, sonra istediğiniz yere sürükleyin.</p>', '<p>No frames yet.</p><p>Add a <strong>Note</strong> or <strong>Task List</strong> using the buttons in the top bar, then drag it anywhere.</p>');
+      if (isSharedView()) {
+        empty.innerHTML = state.blocks.length > 0 && !state.tagIncludeCompleted
+          ? L('<p>Paylaşılan tüm notlar tamamlandı olarak işaretli.</p><p>Görmek için yukarıdan <strong>✓ Tamamlananlar</strong>ı seçin.</p>', '<p>All shared notes are marked completed.</p><p>Enable <strong>✓ Completed</strong> above to view them.</p>')
+          : L('<p>Sizinle henüz paylaşılan bir çerçeve yok.</p><p>Başka bir kullanıcı bir çerçeveyi sizin kullanıcı adınızla paylaştığında burada salt okunur olarak görünür.</p>', '<p>No frames shared with you yet.</p><p>When another user shares a frame with your username, it will appear here read-only.</p>');
+      } else {
+        empty.innerHTML = state.blocks.length > 0 && !state.tagIncludeCompleted
+          ? L('<p>Tüm notlar tamamlandı olarak işaretlendi.</p><p>Görmek için yukarıdan <strong>✓ Tamamlananlar</strong>ı seçin.</p>', '<p>All notes are marked completed.</p><p>Enable <strong>✓ Completed</strong> above to view them.</p>')
+          : L('<p>Henüz çerçeve yok.</p><p>Üstteki <strong>Not Ekle</strong> veya <strong>Liste Ekle</strong> butonlarından yeni çerçeve ekleyin, sonra istediğiniz yere sürükleyin.</p>', '<p>No frames yet.</p><p>Add a <strong>Note</strong> or <strong>Task List</strong> using the buttons in the top bar, then drag it anywhere.</p>');
+      }
       els.blocksList.appendChild(empty);
       return;
     }
@@ -1711,30 +1931,47 @@ const Pages = (() => {
 
   function createBlockFrame(block, index) {
     const frame = document.createElement('div');
+    const caps = getBlockCaps(block);
+    const isShared = caps.isShared;
+    const isReadOnly = caps.role === 'read';
     const isNoteDone = block.type === 'note' && !!block.is_completed;
-    frame.className = `block-frame block-${block.type}${isNoteDone ? ' is-completed' : ''}`;
+    frame.className = `block-frame block-${block.type}${isNoteDone ? ' is-completed' : ''}${isShared ? ' is-shared-frame' : ''}${isReadOnly ? ' is-shared-readonly' : ''}`;
     frame.dataset.id = block.id;
     frame.dataset.type = block.type;
+    frame.dataset.role = caps.role;
 
     const fs = getFrameSearch(block.id);
+    const shareCount = Number(block.share_count || 0);
     const noteCompleteTitle = isNoteDone
       ? L('Notu tekrar aktife al (tamamlandı işaretini kaldır)', 'Mark note active again')
       : L('Notla işim bitti (tamamlandı olarak işaretle)', 'Done with this note (mark completed)');
+    const shareTitle = shareCount > 0
+      ? L(`Paylaş (${shareCount} kişiyle paylaşılıyor)`, `Share (shared with ${shareCount})`)
+      : L('Bu çerçeveyi başka kullanıcılarla paylaş', 'Share frame with other users');
+    const ownerLabel = block.owner_display_name || (block.owner_username ? `@${block.owner_username}` : '');
+    const roleIcon = isShared ? getShareRoleIcon(caps.role) : '⠿';
+    const roleLabel = isShared ? getShareRoleLabel(caps.role) : '';
+    const displayTitle = (block.title || '').trim() || L('Adsız Çerçeve', 'Untitled Frame');
 
     frame.innerHTML = `
       <div class="block-header">
-        <span class="block-icon grip" title="${L("Buradan tutup sürükleyin", "Drag from here")}">⠿</span>
-        <input class="block-title-input" placeholder="${block.type === 'list' ? L('Görev listesi adı...', "Task list name...") : L('Çerçeve başlığı (isteğe bağlı)...', "Frame title (optional)...")}">
+        <span class="block-icon ${caps.isOwner ? 'grip' : ''}" title="${caps.isOwner ? L('Buradan tutup sürükleyin', 'Drag from here') : escAttr(`${roleLabel} ${L('paylaşılan çerçeve', 'shared frame')}`)}">${roleIcon}</span>
+        ${isShared
+          ? `<div class="block-title-readonly" title="${escAttr(displayTitle)}">${escAttr(displayTitle)}</div>`
+          : `<input class="block-title-input" placeholder="${block.type === 'list' ? L('Görev listesi adı...', "Task list name...") : L('Çerçeve başlığı (isteğe bağlı)...', "Frame title (optional)...")}">`}
+        ${isShared && ownerLabel ? `<span class="block-shared-owner role-${escAttr(caps.role)}" title="${escAttr(L('Paylaşan', 'Shared by') + ': @' + (block.owner_username || '') + (block.source_page_title ? ' · ' + block.source_page_title : ''))}">${escAttr(ownerLabel)} · ${escAttr(roleLabel)}</span>` : ''}
         ${isNoteDone ? `<span class="note-completed-stamp" title="${L('Tamamlanma zamanı', 'Completed at')}">✔ ${escAttr(UI.formatDate(block.completed_at || block.updated_at))}</span>` : ''}
         <span class="save-hint">${L('Kaydedildi ✔', 'Saved ✔')}</span>
         ${block.type === 'note' ? '<button type="button" class="note-search-badge hidden" data-action="note-match-next" title="' + L('Sonraki eşleşmeye git', 'Go to next match') + '"></button>' : ''}
         <div class="block-actions">
           <button class="block-btn-action btn-frame-search ${fs.open ? 'active' : ''}" data-action="frame-search" title="${L("Bu çerçevede ara", "Search this frame")}">🔍</button>
-          ${block.type === 'note' ? '<button class="block-btn-action btn-format block-format-btn" data-action="block-format" title="' + L('Yazı biçimi (boyut / kalın / italik)', 'Text format (size / bold / italic)') + '">Aa</button>' : ''}
-          ${block.type === 'list' ? '<button class="block-btn-action btn-columns" data-action="columns" title="${L("Kolon Sayısı (görevler yan yana dizilir)", "Columns (tasks side by side)")}">▦</button>' : ''}
-          <button class="block-btn-action btn-color" data-action="color" title="${L("Çerçeve Rengi", "Frame color")}">🎨</button>
-          ${block.type === 'note' ? `<button class="block-btn-action btn-note-complete ${isNoteDone ? 'completed' : ''}" data-action="toggle-note-complete" aria-pressed="${isNoteDone}" title="${noteCompleteTitle}">✓</button>` : ''}
-          <button class="block-btn-action btn-delete" data-action="delete" title="${L("Çerçeveyi Sil", "Delete frame")}">×</button>
+          ${block.type === 'note' && caps.canEditNote ? '<button class="block-btn-action btn-format block-format-btn" data-action="block-format" title="' + L('Yazı biçimi (boyut / kalın / italik)', 'Text format (size / bold / italic)') + '">Aa</button>' : ''}
+          ${caps.isOwner && block.type === 'list' ? `<button class="block-btn-action btn-columns" data-action="columns" title="${L("Kolon Sayısı (görevler yan yana dizilir)", "Columns (tasks side by side)")}">▦</button>` : ''}
+          ${caps.isOwner ? `<button class="block-btn-action btn-color" data-action="color" title="${L("Çerçeve Rengi", "Frame color")}">🎨</button>` : ''}
+          ${isShared || shareCount > 0 ? `<button class="block-btn-action btn-history" data-action="block-history" title="${L('Değişiklik tarihçesi', 'Change history')}">🕒</button>` : ''}
+          ${caps.isOwner ? `<button class="block-btn-action btn-share ${shareCount > 0 ? 'is-shared' : ''}" data-action="share-block" title="${escAttr(shareTitle)}">👥${shareCount > 0 ? `<span class="block-share-badge">${shareCount}</span>` : ''}</button>` : ''}
+          ${caps.isOwner && block.type === 'note' ? `<button class="block-btn-action btn-note-complete ${isNoteDone ? 'completed' : ''}" data-action="toggle-note-complete" aria-pressed="${isNoteDone}" title="${noteCompleteTitle}">✓</button>` : ''}
+          ${caps.isOwner ? `<button class="block-btn-action btn-delete" data-action="delete" title="${L("Çerçeveyi Sil", "Delete frame")}">×</button>` : ''}
         </div>
       </div>
       <div class="block-search-bar ${fs.open ? '' : 'hidden'}">
@@ -1746,9 +1983,9 @@ const Pages = (() => {
         ` : ''}
         <button type="button" class="block-search-clear" data-action="frame-search-close" title="${L("Aramayı kapat (Esc)", "Close search (Esc)")}">×</button>
       </div>
-      <div class="color-palette hidden"></div>
-      ${block.type === 'note' ? '<div class="block-format-palette hidden"></div>' : ''}
-      ${block.type === 'list' ? '<div class="columns-palette hidden"></div>' : ''}
+      ${caps.isOwner ? '<div class="color-palette hidden"></div>' : ''}
+      ${block.type === 'note' && caps.canEditNote ? '<div class="block-format-palette hidden"></div>' : ''}
+      ${caps.isOwner && block.type === 'list' ? '<div class="columns-palette hidden"></div>' : ''}
       <div class="block-rz rz-n" data-edge="n" title="${L("Üst kenardan boyutlandır", "Resize from top edge")}"></div>
       <div class="block-rz rz-s" data-edge="s" title="${L("Alt kenardan boyutlandır", "Resize from bottom edge")}"></div>
       <div class="block-rz rz-e" data-edge="e" title="${L("Sağ kenardan boyutlandır", "Resize from right edge")}"></div>
@@ -1759,52 +1996,68 @@ const Pages = (() => {
       <div class="block-rz rz-sw" data-edge="sw" title="${L("Köşeden boyutlandır", "Resize from corner")}"></div>
     `;
 
-    frame.querySelector('.block-title-input').value = block.title || '';
+    const titleInput = frame.querySelector('.block-title-input');
+    if (titleInput) titleInput.value = block.title || '';
     const frameSearchInp = frame.querySelector('.block-search-input');
     if (frameSearchInp) frameSearchInp.value = fs.query || '';
 
-    // Dinamik optimum genişlik + kullanıcı boyutu + renk
-    frame.style.width = `${block.width ? block.width : GRID.frameW}px`;
-    if (block.height) {
-      frame.style.height = `${block.height}px`;
+    // Dinamik optimum genişlik + kullanıcı boyutu + renk (paylaşılanlarda yalnızca alıcının yerel boyutu kullanılır)
+    const localSize = isShared ? getSharedLocalSize(block.id) : null;
+    const initWidth = isShared
+      ? (localSize && localSize.width ? localSize.width : GRID.frameW)
+      : (block.width ? block.width : GRID.frameW);
+    const initHeight = isShared
+      ? (localSize && localSize.height ? localSize.height : null)
+      : (block.height ? block.height : null);
+    frame.style.width = `${initWidth}px`;
+    if (initHeight) {
+      frame.style.height = `${initHeight}px`;
       frame.classList.add('has-height');
     }
     if (block.color) {
       frame.style.borderLeftColor = block.color;
     }
-    renderColorPalette(frame.querySelector('.color-palette'), block);
-    if (block.type === 'list') {
-      renderColumnsPalette(frame.querySelector('.columns-palette'), block);
+    if (caps.isOwner) {
+      renderColorPalette(frame.querySelector('.color-palette'), block);
+      if (block.type === 'list') {
+        renderColumnsPalette(frame.querySelector('.columns-palette'), block);
+      }
     }
 
-    // Konum: kaydedilmiş varsa onu kullan, yoksa grid varsayılanı
+    // Konum: paylaşılan görünümde çakışmaması için düzenli grid; kendi sayfanda kaydedilmiş konum
     const def = defaultPos(index);
-    const px = (block.pos_x !== null && block.pos_x !== undefined) ? block.pos_x : def.x;
-    const py = (block.pos_y !== null && block.pos_y !== undefined) ? block.pos_y : def.y;
+    const px = isShared ? def.x : ((block.pos_x !== null && block.pos_x !== undefined) ? block.pos_x : def.x);
+    const py = isShared ? def.y : ((block.pos_y !== null && block.pos_y !== undefined) ? block.pos_y : def.y);
     frame.style.left = `${px}px`;
     frame.style.top = `${py}px`;
 
     if (block.type === 'note') {
-      const textarea = document.createElement('textarea');
-      textarea.className = 'block-note-input';
-      textarea.rows = 8;
-      textarea.placeholder = L('Bu çerçeve içine notunuzu yazın... (otomatik kaydedilir)', "Write your note here... (saves automatically)");
-      textarea.value = block.content || '';
-      frame.appendChild(textarea);
-      renderBlockFormatPalette(frame.querySelector('.block-format-palette'), block);
+      if (caps.canEditNote) {
+        const textarea = document.createElement('textarea');
+        textarea.className = 'block-note-input';
+        textarea.rows = 8;
+        textarea.placeholder = L('Bu çerçeve içine notunuzu yazın... (otomatik kaydedilir)', "Write your note here... (saves automatically)");
+        textarea.value = block.content || '';
+        frame.appendChild(textarea);
+        renderBlockFormatPalette(frame.querySelector('.block-format-palette'), block);
+      } else {
+        const div = document.createElement('div');
+        div.className = 'block-note-readonly';
+        div.textContent = block.content || '';
+        frame.appendChild(div);
+        applyBlockFormat(frame, block);
+      }
       updateNoteFrameSearchUI(frame, block);
     } else {
       const cols = Math.max(1, Math.min(3, Number(block.columns) || 1));
       const listBody = document.createElement('div');
       listBody.className = 'block-list-body';
       listBody.innerHTML = `
-        <div class="add-task-bar">
-          <input class="add-task-input" placeholder="${escAttr(getAddTaskPlaceholder())}" maxlength="200">
-        </div>
+        ${caps.canAddDeleteTasks ? `<div class="add-task-bar"><input class="add-task-input" placeholder="${escAttr(getAddTaskPlaceholder())}" maxlength="200"></div>` : ''}
         <div class="block-tasks cols-${cols}"></div>
       `;
       frame.appendChild(listBody);
-      renderBlockTasks(listBody.querySelector('.block-tasks'), block.tasks || [], block.columns, block.id, frame);
+      renderBlockTasks(listBody.querySelector('.block-tasks'), block.tasks || [], block.columns, block.id, frame, { caps });
     }
 
     return frame;
@@ -1861,11 +2114,14 @@ const Pages = (() => {
     });
   }
 
-  function renderBlockTasks(container, tasks, columns = 1, blockId = null, frameEl = null) {
+  function renderBlockTasks(container, tasks, columns = 1, blockId = null, frameEl = null, opts = {}) {
     container.innerHTML = '';
 
     const frame = frameEl || container.closest('.block-frame');
     const resolvedBlockId = blockId !== null ? blockId : (frame ? frame.dataset.id : null);
+    const blockObj = state.blocks.find(b => b.id == resolvedBlockId);
+    const caps = (opts && opts.caps) ? opts.caps : getBlockCaps(blockObj);
+    const isReadOnly = !caps.canEditTasks;
     const fs = resolvedBlockId ? getFrameSearch(resolvedBlockId) : null;
     const localQuery = fs ? (fs.query || '').trim() : '';
     const globalQuery = (state.pageSearch || '').trim();
@@ -1899,7 +2155,9 @@ const Pages = (() => {
       updateFrameListSearchUI(0, 0);
       const hint = document.createElement('div');
       hint.className = 'block-tasks-empty';
-      hint.textContent = L('Bu listede henüz görev yok. Yukarıya yazıp Enter\'a basın.', "No tasks yet. Type above and press Enter.");
+      hint.textContent = !caps.canAddDeleteTasks
+        ? L('Bu listede henüz görev yok.', 'No tasks in this list yet.')
+        : L('Bu listede henüz görev yok. Yukarıya yazıp Enter\'a basın.', "No tasks yet. Type above and press Enter.");
       container.appendChild(hint);
       return;
     }
@@ -1939,7 +2197,7 @@ const Pages = (() => {
     const cols = Math.max(1, Math.min(3, Number(columns) || 1));
     if (cols === 1) {
       ordered.forEach(item => {
-        const row = createMiniTaskRow(item.task, item.isSub);
+        const row = createMiniTaskRow(item.task, item.isSub, { caps });
         if (hasSearch) row.classList.add('search-hit');
         container.appendChild(row);
       });
@@ -1956,7 +2214,7 @@ const Pages = (() => {
       let topLevelCount = 0;
       const colOfParent = {}; // üst görev id -> kolon sırası
       ordered.forEach(item => {
-        const row = createMiniTaskRow(item.task, item.isSub);
+        const row = createMiniTaskRow(item.task, item.isSub, { caps });
         if (hasSearch) row.classList.add('search-hit');
         if (item.isSub && colOfParent[item.task.parent_id] !== undefined) {
           colDivs[colOfParent[item.task.parent_id]].appendChild(row);
@@ -2034,52 +2292,85 @@ const Pages = (() => {
     return out;
   }
 
-  function createMiniTaskRow(task, isSub = false) {
+  function createMiniTaskRow(task, isSub = false, opts = {}) {
+    const caps = (opts && opts.caps) ? opts.caps : {
+      role: 'owner',
+      isOwner: true,
+      canComment: true,
+      canEditTasks: true,
+      canAddDeleteTasks: true
+    };
+    const isReadOnly = !caps.canEditTasks;
+    const isCommentOnly = !caps.canEditTasks && caps.canComment;
     const row = document.createElement('div');
     const taskTags = Array.isArray(task.tags) ? task.tags : [];
     const taskNotes = Array.isArray(task.notes) ? task.notes : [];
-    row.className = `mini-task ${isSub ? 'subtask' : ''} ${task.is_completed ? 'completed' : ''}`;
+    const noRowActions = !caps.canEditTasks && !caps.canComment;
+    row.className = `mini-task ${isSub ? 'subtask' : ''} ${task.is_completed ? 'completed' : ''} ${isReadOnly ? 'is-readonly' : ''} ${noRowActions ? 'is-no-row-actions' : ''} ${isCommentOnly ? 'is-comment-only' : ''}`;
     row.dataset.id = task.id;
+
+    let actionsHtml = '';
+    if (isCommentOnly) {
+      actionsHtml = `
+        <div class="mini-task-actions">
+          <button class="mini-notes-btn ${taskNotes.length ? 'has-notes' : ''}" data-action="task-notes" title="${L("Takip notu ekle / gör", "Add / view notes")}" aria-label="${L("Görev notları", "Task notes")}">💬</button>
+        </div>
+      `;
+    } else if (caps.canEditTasks) {
+      actionsHtml = `
+        <div class="mini-task-actions">
+          <button class="mini-notes-btn ${taskNotes.length ? 'has-notes' : ''}" data-action="task-notes" ${taskNotes.length ? '' : `title="${L("Görev notları / görüşme kayıtları", "Task notes / updates")}"`} aria-label="${L("Görev notları / görüşme kayıtları", "Task notes / updates")}">📝</button>
+          <button class="mini-tag-btn ${taskTags.length ? 'has-tags' : ''}" data-action="tags" title="${L("Etiket ekle / düzenle", "Add / edit tags")}">🏷️</button>
+          ${caps.canAddDeleteTasks ? `<button class="mini-sub-btn ${isSub ? 'is-sub' : ''}" data-action="add-subtask" title="${L("Alt görev ekle ↳ (ya da satıra yazıp Tab'a basın)", "Add subtask ↳ (or type in a row and press Tab)")}">↳</button>` : ''}
+          <button class="mini-format-btn" data-action="format" title="${L('Yazı biçimi (boyut / kalın / italik)', 'Text format (size / bold / italic)')}">Aa</button>
+          ${caps.canAddDeleteTasks ? `<button class="mini-delete-btn" data-action="delete" title="${L("Görevi Sil", "Delete task")}">×</button>` : ''}
+        </div>
+      `;
+    }
 
     row.innerHTML = `
       <div class="mini-task-main">
-        <span class="mini-drag-handle" title="${L("Sürükleyerek sırayı değiştirin", "Drag to reorder")}">⋮⋮</span>
-        <button class="mini-check-btn" data-action="toggle" title="${task.is_completed ? L('Tiki kaldır (geri al)', "Uncheck (undo)") : L('Tamamlandı işaretle (saat kaydedilir)', "Mark done (time is recorded)")}">
+        ${caps.canEditTasks ? `<span class="mini-drag-handle" title="${L("Sürükleyerek sırayı değiştirin", "Drag to reorder")}">⋮⋮</span>` : ''}
+        <button class="mini-check-btn" ${caps.canEditTasks ? 'data-action="toggle"' : 'disabled tabindex="-1"'} title="${!caps.canEditTasks ? L('Salt okunur görev', 'Read-only task') : (task.is_completed ? L('Tiki kaldır (geri al)', "Uncheck (undo)") : L('Tamamlandı işaretle (saat kaydedilir)', "Mark done (time is recorded)"))}">
           <div class="checkbox-circle mini ${task.is_completed ? 'done' : ''}">
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
           </div>
         </button>
-        <textarea class="mini-task-input ${task.is_completed ? 'done' : ''}" rows="1" maxlength="2000"></textarea>
+        ${caps.canEditTasks
+          ? `<textarea class="mini-task-input ${task.is_completed ? 'done' : ''}" rows="1" maxlength="2000"></textarea>`
+          : `<div class="mini-task-text ${task.is_completed ? 'done' : ''}"></div>`}
         <button type="button" class="mini-notes-pill ${taskNotes.length ? '' : 'hidden'}" data-action="task-notes" aria-label="${L(`${taskNotes.length} takip notu`, `${P(taskNotes.length, 'note')}`)}">📝 ${taskNotes.length}</button>
         <div class="mini-task-tags ${taskTags.length ? '' : 'hidden'}"></div>
         <span class="mini-task-time" title="${L("Tamamlanma Saati", "Completion time")}"></span>
-        <div class="mini-task-actions">
-          <button class="mini-notes-btn ${taskNotes.length ? 'has-notes' : ''}" data-action="task-notes" ${taskNotes.length ? '' : `title="${L("Görev notları / görüşme kayıtları", "Task notes / updates")}"`} aria-label="${L("Görev notları / görüşme kayıtları", "Task notes / updates")}">📝</button>
-          <button class="mini-tag-btn ${taskTags.length ? 'has-tags' : ''}" data-action="tags" title="${L("Etiket ekle / düzenle", "Add / edit tags")}">🏷️</button>
-          <button class="mini-sub-btn ${isSub ? 'is-sub' : ''}" data-action="add-subtask" title="${L("Alt görev ekle ↳ (ya da satıra yazıp Tab'a basın)", "Add subtask ↳ (or type in a row and press Tab)")}">↳</button>
-          <button class="mini-format-btn" data-action="format" title="${L('Yazı biçimi (boyut / kalın / italik)', 'Text format (size / bold / italic)')}">Aa</button>
-          <button class="mini-delete-btn" data-action="delete" title="${L("Görevi Sil", "Delete task")}">×</button>
-        </div>
+        ${actionsHtml}
       </div>
-      <div class="mini-format-palette hidden"></div>
-      <div class="mini-tag-palette hidden"></div>
+      ${caps.canEditTasks ? '<div class="mini-format-palette hidden"></div><div class="mini-tag-palette hidden"></div>' : ''}
     `;
 
-    row.querySelector('.mini-task-input').value = task.title || '';
+    const titleEl = row.querySelector('.mini-task-input, .mini-task-text');
+    if (titleEl) {
+      if (titleEl.tagName === 'TEXTAREA') titleEl.value = task.title || '';
+      else titleEl.textContent = task.title || '';
+    }
 
     if (task.is_completed && task.completed_at) {
       row.querySelector('.mini-task-time').textContent =
         `✔ ${UI.formatDate(task.completed_at)} (${UI.formatRelativeTime(task.completed_at)})`;
     }
 
-    renderMiniTaskTags(row, task);
-    renderFormatPalette(row.querySelector('.mini-format-palette'), task);
+    renderMiniTaskTags(row, task, { readOnly: isReadOnly });
+    if (caps.canEditTasks) {
+      renderFormatPalette(row.querySelector('.mini-format-palette'), task);
+    } else {
+      applyTaskFormat(row, task);
+    }
 
     return row;
   }
 
-  function renderMiniTaskTags(row, task) {
+  function renderMiniTaskTags(row, task, opts = {}) {
     if (!row) return;
+    const isReadOnly = !!(opts && opts.readOnly) || !!row.classList.contains('is-readonly');
     const tagsWrap = row.querySelector('.mini-task-tags');
     const tagBtn = row.querySelector('.mini-tag-btn');
     const taskTags = Array.isArray(task.tags) ? task.tags : [];
@@ -2097,17 +2388,45 @@ const Pages = (() => {
       chip.style.setProperty('--tag-color', tg.color || '#6366f1');
       chip.innerHTML = `
         <button type="button" class="mini-tag-chip-label" data-action="filter-tag" data-tag-id="${tg.id}" title="${L("Bu etikete göre filtrele", "Filter by this tag")}">#${escAttr(tg.name)}</button>
-        <button type="button" class="mini-tag-remove" data-action="remove-task-tag" data-tag-name="${escAttr(tg.name)}" title="${L("Bu etiketi görevden kaldır", "Remove this tag from task")}">×</button>
+        ${isReadOnly ? '' : `<button type="button" class="mini-tag-remove" data-action="remove-task-tag" data-tag-name="${escAttr(tg.name)}" title="${L("Bu etiketi görevden kaldır", "Remove this tag from task")}">×</button>`}
       `;
       tagsWrap.appendChild(chip);
     });
   }
 
-  function renderTagPalette(palette, task) {
+  function getSuggestedTagsPool(block) {
+    if (block && block.is_shared) {
+      const map = new Map();
+      for (const t of (block.tasks || [])) {
+        for (const tg of (t.tags || [])) {
+          if (!tg || !tg.name) continue;
+          const key = tg.name.toLowerCase();
+          if (!map.has(key)) {
+            map.set(key, {
+              id: Number(tg.id),
+              name: tg.name,
+              color: tg.color || '#6366f1',
+              position: tg.position
+            });
+          }
+        }
+      }
+      return [...map.values()].sort((a, b) => {
+        const pa = Number.isFinite(Number(a.position)) ? Number(a.position) : 999999;
+        const pb = Number.isFinite(Number(b.position)) ? Number(b.position) : 999999;
+        if (pa !== pb) return pa - pb;
+        return a.name.localeCompare(b.name, 'tr');
+      });
+    }
+    return state.tags;
+  }
+
+  function renderTagPalette(palette, task, block = null) {
     if (!palette || !task) return;
+    const ownerBlock = block || (task.block_id ? state.blocks.find(b => String(b.id) === String(task.block_id)) : null);
     const taskTags = Array.isArray(task.tags) ? task.tags : [];
     const taskTagNamesLower = new Set(taskTags.map(t => t.name.toLowerCase()));
-    const suggestions = state.tags.filter(t => !taskTagNamesLower.has(t.name.toLowerCase()));
+    const suggestions = getSuggestedTagsPool(ownerBlock).filter(t => !taskTagNamesLower.has(t.name.toLowerCase()));
 
     palette.innerHTML = `
       <div class="tag-palette-header">
@@ -2126,7 +2445,7 @@ const Pages = (() => {
       </div>
       <div class="tag-palette-input-row">
         <input type="text" class="tag-palette-input" placeholder="${L("Yeni etiket yaz, Enter...", "Type a new tag, Enter...")}" maxlength="40" autocomplete="off">
-        <button type="button" class="tag-palette-add-btn" data-action="submit-task-tag">Ekle</button>
+        <button type="button" class="tag-palette-add-btn" data-action="submit-task-tag">${L('Ekle', 'Add')}</button>
       </div>
       ${suggestions.length ? `
         <div class="tag-palette-suggestions">
@@ -2157,7 +2476,9 @@ const Pages = (() => {
       } else {
         task.tags = [];
       }
-      await loadUserTags();
+      if (!(block && block.is_shared)) {
+        await loadUserTags();
+      }
       renderTagFilterBar();
 
       // Filtre aktifse ve görev artık filtreye uymuyorsa (veya alt görevleri olan bir üst görevin etiketi değiştiyse) çerçeveyi yeniden çiz
@@ -2171,12 +2492,12 @@ const Pages = (() => {
       renderMiniTaskTags(row, task);
       const palette = row.querySelector('.mini-tag-palette');
       if (palette && keepPaletteOpen) {
-        renderTagPalette(palette, task);
+        renderTagPalette(palette, task, block);
         palette.classList.remove('hidden');
         const inp = palette.querySelector('.tag-palette-input');
         if (inp) inp.focus();
       }
-      setSaveHint(frame, 'Etiket kaydedildi ✔');
+      setSaveHint(frame, L('Etiket kaydedildi ✔', 'Tag saved ✔'));
       updateCanvasHeight();
     } catch (err) {
       UI.showToast(err.message, 'error');
@@ -2185,7 +2506,7 @@ const Pages = (() => {
 
   // Mini görev yazısına biçimi uygular (satır yüksekliği içeriğe göre kendiliğinden uyarlanır)
   function applyTaskFormat(row, task) {
-    const input = row.querySelector('.mini-task-input');
+    const input = row.querySelector('.mini-task-input, .mini-task-text');
     if (!input) return;
 
     if (task.font_size) {
@@ -2196,8 +2517,8 @@ const Pages = (() => {
     input.style.fontWeight = task.is_bold ? '700' : '';
     input.style.fontStyle = task.is_italic ? 'italic' : '';
 
-    // Boyut değişince metnin farklı sayıda satıra taşma ihtimali var → yeniden ölç
-    autoGrowTaskInput(input);
+    // Boyut değişince metnin farklı sayıda satıra taşma ihtimali var → textarea ise yeniden ölç
+    if (input.tagName === 'TEXTAREA') autoGrowTaskInput(input);
 
     // Paletteki seçili durumları yansıt
     row.querySelectorAll('.mini-format-palette .fmt-btn').forEach(btn => {
@@ -2230,7 +2551,7 @@ const Pages = (() => {
   // Not Çerçevesi Yazı Biçimi (çerçeve başına Aa)
   // ==========================================
   function applyBlockFormat(frame, block) {
-    const note = frame.querySelector('.block-note-input');
+    const note = frame.querySelector('.block-note-input, .block-note-readonly');
     if (!note) return;
 
     if (block.font_size) {
@@ -2385,7 +2706,7 @@ const Pages = (() => {
       if (e.target.closest('input, button, textarea')) return;
 
       const frame = header.closest('.block-frame');
-      if (!frame) return;
+      if (!frame || frame.classList.contains('is-shared-frame')) return;
 
       e.preventDefault();
       try { header.setPointerCapture(e.pointerId); } catch (_) { /* yoksay */ }
@@ -2548,7 +2869,8 @@ const Pages = (() => {
       if (!row || !frame || row.classList.contains('pending')) return;
 
       const sourceBlock = state.blocks.find(b => b.id == frame.dataset.id);
-      const task = sourceBlock && (sourceBlock.tasks || []).find(t => t.id == row.dataset.id);
+      if (!sourceBlock || !getBlockCaps(sourceBlock).canEditTasks) return;
+      const task = (sourceBlock.tasks || []).find(t => t.id == row.dataset.id);
       if (!task) return;
 
       e.preventDefault();
@@ -2614,6 +2936,11 @@ const Pages = (() => {
       clearDropIndicators();
       const targetFrame = findListFrameAt(e.clientX, e.clientY);
       if (!targetFrame) {
+        ctx.dropTarget = null;
+        return;
+      }
+      // Shared editors/full-control users can only reorder within the same frame
+      if (!getBlockCaps(ctx.sourceBlock).isOwner && targetFrame !== ctx.sourceFrame) {
         ctx.dropTarget = null;
         return;
       }
@@ -2880,6 +3207,22 @@ const Pages = (() => {
       const top = Math.round(parseFloat(frame.style.top)) || 0;
       const w = Math.round(parseFloat(frame.style.width)) || null;
       const block = state.blocks.find(b => b.id == blockId);
+      const isSharedFrame = frame.classList.contains('is-shared-frame') || !!(block && block.is_shared);
+
+      if (isSharedFrame) {
+        const prevLocal = getSharedLocalSize(blockId);
+        const h = verticalResize
+          ? (Math.round(parseFloat(frame.style.height)) || null)
+          : (prevLocal && prevLocal.height ? prevLocal.height : null);
+
+        frame.classList.toggle('has-height', !!h);
+        autoGrowTaskInputsBatch(frame.querySelectorAll('textarea.mini-task-input'));
+        setSharedLocalSize(blockId, { width: w, height: h });
+        setSaveHint(frame, L('Boyut bu ekranda kaydedildi ✔', 'Size saved locally ✔'));
+        updateCanvasHeight();
+        return;
+      }
+
       const h = verticalResize
         ? (Math.round(parseFloat(frame.style.height)) || null)
         : (block ? (block.height || null) : null);
@@ -3075,6 +3418,9 @@ const Pages = (() => {
 
       if (tab.dataset.action === 'new-page') {
         newPage();
+      } else if (tab.dataset.action === 'shared-view') {
+        selectSharedView();
+        if (state.sidebarOverlayOpen) closeSidebarOverlay();
       } else if (tab.dataset.pageId) {
         selectPage(tab.dataset.pageId);
         if (state.sidebarOverlayOpen) closeSidebarOverlay();
@@ -3086,7 +3432,7 @@ const Pages = (() => {
       els.blocksList.querySelectorAll('.mini-task.is-active').forEach(r => {
         if (r !== targetRow) r.classList.remove('is-active');
       });
-      if (targetRow && !targetRow.classList.contains('pending')) {
+      if (targetRow && !targetRow.classList.contains('pending') && !targetRow.classList.contains('is-no-row-actions')) {
         targetRow.classList.add('is-active');
       }
     }
@@ -3154,11 +3500,32 @@ const Pages = (() => {
         return;
       }
 
-      if (e.target.classList.contains('block-title-input') || e.target.classList.contains('block-note-input')) {
-        const block = state.blocks.find(b => b.id == blockId);
+      const block = state.blocks.find(b => b.id == blockId);
+      const caps = getBlockCaps(block);
+
+      if (e.target.classList.contains('block-title-input')) {
+        if (!caps.isOwner) return;
+        if (block) block.title = e.target.value;
+        setSaveHint(frame, 'Kaydediliyor...');
+        debounce(`block_${blockId}`, async () => {
+          try {
+            await API.updateBlock(blockId, {
+              title: frame.querySelector('.block-title-input').value,
+              content: (frame.querySelector('.block-note-input') || { value: '' }).value
+            });
+            setSaveHint(frame, 'Kaydedildi ✔');
+          } catch (err) {
+            setSaveHint(frame, '');
+            UI.showToast(err.message, 'error');
+          }
+        });
+        return;
+      }
+
+      if (e.target.classList.contains('block-note-input')) {
+        if (!caps.canEditNote) return;
         if (block) {
-          if (e.target.classList.contains('block-title-input')) block.title = e.target.value;
-          else block.content = e.target.value;
+          block.content = e.target.value;
           if (block.type === 'note' && ((getFrameSearch(blockId).query || '').trim() || (state.pageSearch || '').trim())) {
             updateNoteFrameSearchUI(frame, block);
             updateGlobalSearchCounter();
@@ -3167,22 +3534,25 @@ const Pages = (() => {
         setSaveHint(frame, 'Kaydediliyor...');
         debounce(`block_${blockId}`, async () => {
           try {
-            await API.updateBlock(blockId, {
-              title: frame.querySelector('.block-title-input').value,
-              content: e.target.classList.contains('block-note-input')
-                ? e.target.value
-                : (frame.querySelector('.block-note-input') || { value: '' }).value
-            });
+            const payload = caps.isOwner
+              ? {
+                  title: (frame.querySelector('.block-title-input') || { value: block ? block.title : '' }).value,
+                  content: e.target.value
+                }
+              : { content: e.target.value };
+            await API.updateBlock(blockId, payload);
             setSaveHint(frame, 'Kaydedildi ✔');
           } catch (err) {
             setSaveHint(frame, '');
             UI.showToast(err.message, 'error');
           }
         });
+        return;
       }
 
       // Mini görev başlığı (debounce 500ms) + metni alta akıtacak şekilde yeniden ölç
       if (e.target.classList.contains('mini-task-input')) {
+        if (!caps.canEditTasks) return;
         autoGrowTaskInput(e.target);
         const row = e.target.closest('.mini-task');
         // Geçici alt görev yazma satırında (henüz DB kaydı yok) updateTask tetikleme!
@@ -3274,6 +3644,8 @@ const Pages = (() => {
       e.preventDefault();
 
       const frame = e.target.closest('.block-frame');
+      const block = frame && state.blocks.find(b => b.id == frame.dataset.id);
+      if (!block || !getBlockCaps(block).canAddDeleteTasks) return;
       const title = e.target.value.trim();
       if (!title) return;
 
@@ -3284,6 +3656,9 @@ const Pages = (() => {
     // Çoklu yapıştırma: Birden çok satır veya virgülle ayrılmış metin → her biri ayrı görev
     els.blocksList.addEventListener('paste', (e) => {
       if (!e.target.classList.contains('add-task-input')) return;
+      const frame = e.target.closest('.block-frame');
+      const block = frame && state.blocks.find(b => b.id == frame.dataset.id);
+      if (!block || !getBlockCaps(block).canAddDeleteTasks) return;
 
       const text = (e.clipboardData || window.clipboardData).getData('text') || '';
       const items = UI.splitTaskText(text);
@@ -3384,7 +3759,7 @@ const Pages = (() => {
           const block = state.blocks.find(b => b.id == frame.dataset.id);
           const task = block && (block.tasks || []).find(t => t.id == row.dataset.id);
           if (task) {
-            renderTagPalette(palette, task);
+            renderTagPalette(palette, task, block);
             palette.classList.remove('hidden', 'open-up');
             // Çerçeve altına yakınsa paleti yukarı doğru aç ki kesilmesin
             const listBox = frame.querySelector('.block-tasks');
@@ -3452,6 +3827,8 @@ const Pages = (() => {
 
       // --- Alt görev ekle (↳) ---
       if (btn.dataset.action === 'add-subtask' && frame) {
+        const block = state.blocks.find(b => b.id == frame.dataset.id);
+        if (!block || !getBlockCaps(block).canAddDeleteTasks) return;
         startSubTaskEdit(btn.closest('.mini-task'), frame);
         return;
       }
@@ -3627,6 +4004,20 @@ const Pages = (() => {
 
       if (!btn.dataset.action || !frame) return;
 
+      // --- Paylaşılan çerçeve değişiklik tarihçesi ---
+      if (btn.dataset.action === 'block-history' && frame) {
+        closeAllPalettes();
+        openHistoryModal(frame.dataset.id);
+        return;
+      }
+
+      // --- Çerçeveyi başka kullanıcılarla paylaş (salt okunur) ---
+      if (btn.dataset.action === 'share-block' && frame) {
+        closeAllPalettes();
+        openShareModal(frame.dataset.id, frame);
+        return;
+      }
+
       // --- Not çerçevesini tamamla / aktife al ---
       if (btn.dataset.action === 'toggle-note-complete' && frame) {
         const blockId = frame.dataset.id;
@@ -3751,14 +4142,15 @@ const Pages = (() => {
 
       // --- Mini görev: tik / sil (anında yerel DOM güncellemesi; tüm sayfayı baştan indirmez) ---
       if (btn.dataset.action === 'toggle') {
+        const block = state.blocks.find(b => b.id == frame.dataset.id);
+        if (!block || !getBlockCaps(block).canEditTasks) return;
         const row = btn.closest('.mini-task');
         const taskId = row && row.dataset.id;
         if (!taskId) return;
         try {
           const res = await API.toggleTask(taskId);
           const updated = res.task;
-          const block = state.blocks.find(b => b.id == frame.dataset.id);
-          const localTask = block && (block.tasks || []).find(t => String(t.id) === String(taskId));
+          const localTask = (block.tasks || []).find(t => String(t.id) === String(taskId));
           if (localTask && updated) {
             localTask.is_completed = updated.is_completed;
             localTask.completed_at = updated.completed_at;
@@ -3788,6 +4180,7 @@ const Pages = (() => {
         const row = btn.closest('.mini-task');
         const blockId = frame.dataset.id;
         const block = state.blocks.find(b => b.id == blockId);
+        if (!block || !getBlockCaps(block).canAddDeleteTasks) return;
         const task = block && (block.tasks || []).find(t => t.id == row.dataset.id);
         // Silinen üst görev beraberinde alt görevlerini de taşıyorsa undo bunları geri kılmalı
         const children = task && !task.parent_id
@@ -3903,8 +4296,59 @@ const Pages = (() => {
     }
   }
 
-  function renderTaskNotesList(notes) {
+  function getCurrentUserId() {
+    try {
+      const raw = localStorage.getItem('selfnote_user');
+      const u = raw ? JSON.parse(raw) : null;
+      return u ? Number(u.id) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function getSharedLocalSize(blockId) {
+    try {
+      const raw = localStorage.getItem(SHARED_FRAME_SIZES_KEY);
+      if (!raw) return null;
+      const map = JSON.parse(raw);
+      if (!map || typeof map !== 'object') return null;
+      const entry = map[`${getCurrentUserId() || 'anon'}:${blockId}`];
+      if (!entry || typeof entry !== 'object') return null;
+      const wRaw = Number(entry.width);
+      const hRaw = Number(entry.height);
+      const width = Number.isFinite(wRaw) && wRaw >= 240 && wRaw <= 2400 ? Math.round(wRaw) : null;
+      const height = Number.isFinite(hRaw) && hRaw >= 110 && hRaw <= 3000 ? Math.round(hRaw) : null;
+      return (width || height) ? { width, height } : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function setSharedLocalSize(blockId, size) {
+    try {
+      const raw = localStorage.getItem(SHARED_FRAME_SIZES_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      const map = parsed && typeof parsed === 'object' ? parsed : {};
+      const key = `${getCurrentUserId() || 'anon'}:${blockId}`;
+      const wRaw = size && size.width !== null && size.width !== undefined ? Number(size.width) : NaN;
+      const hRaw = size && size.height !== null && size.height !== undefined ? Number(size.height) : NaN;
+      const width = Number.isFinite(wRaw) ? Math.round(Math.max(240, Math.min(2400, wRaw))) : null;
+      const height = Number.isFinite(hRaw) ? Math.round(Math.max(110, Math.min(3000, hRaw))) : null;
+      if (!width && !height) {
+        delete map[key];
+      } else {
+        map[key] = { width, height };
+      }
+      localStorage.setItem(SHARED_FRAME_SIZES_KEY, JSON.stringify(map));
+    } catch (_) { /* yoksay */ }
+  }
+
+  function renderTaskNotesList(notes, noteCaps = null) {
     if (!els.taskNotesList) return;
+    const caps = (noteCaps && typeof noteCaps === 'object')
+      ? noteCaps
+      : { isOwner: !noteCaps, canComment: !noteCaps, canEditTasks: !noteCaps, canAddDeleteTasks: !noteCaps, isShared: false };
+    const currentUid = getCurrentUserId();
     const list = Array.isArray(notes) ? notes : [];
     if (els.taskNotesCountBadge) {
       els.taskNotesCountBadge.textContent = String(list.length);
@@ -3914,7 +4358,9 @@ const Pages = (() => {
     if (list.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'task-notes-empty';
-      empty.textContent = L('Bu görev için henüz not eklenmedi. Yukarıdan ilk notu ekleyebilirsin.', 'No notes for this task yet. Add the first note above.');
+      empty.textContent = !caps.canComment
+        ? L('Bu görev için not eklenmemiş.', 'No notes for this task yet.')
+        : L('Bu görev için henüz not eklenmedi. Yukarıdan ilk notu ekleyebilirsin.', 'No notes for this task yet. Add the first note above.');
       els.taskNotesList.appendChild(empty);
       return;
     }
@@ -3928,14 +4374,23 @@ const Pages = (() => {
       const timeText = note.created_at
         ? `${UI.formatDate(note.created_at)} (${UI.formatRelativeTime(note.created_at)})`
         : '';
+      const isAuthor = currentUid !== null && Number(note.user_id) === currentUid;
+      const canEditThis = caps.canComment && isAuthor;
+      const canDeleteThis = caps.canComment && isAuthor;
+      const showAuthor = !!(note.author_username && (caps.isShared || (currentUid !== null && !isAuthor)));
 
       item.innerHTML = `
         <div class="task-note-item-head">
-          <span class="task-note-time">🕒 ${escAttr(timeText)}${wasEdited ? ` <em class="task-note-edited">(${L('düzenlendi', 'edited')})</em>` : ''}</span>
-          <div class="task-note-item-actions">
-            <button type="button" class="task-note-act-btn" data-note-action="edit" title="${L('Notu düzenle', 'Edit note')}">✎</button>
-            <button type="button" class="task-note-act-btn danger" data-note-action="delete" title="${L('Notu sil', 'Delete note')}">×</button>
-          </div>
+          <span class="task-note-time">
+            ${showAuthor ? `<span class="task-note-author">@${escAttr(note.author_username)}</span>` : ''}
+            🕒 ${escAttr(timeText)}${wasEdited ? ` <em class="task-note-edited">(${L('düzenlendi', 'edited')})</em>` : ''}
+          </span>
+          ${(canEditThis || canDeleteThis) ? `
+            <div class="task-note-item-actions">
+              ${canEditThis ? `<button type="button" class="task-note-act-btn" data-note-action="edit" title="${L('Notu düzenle', 'Edit note')}">✎</button>` : ''}
+              ${canDeleteThis ? `<button type="button" class="task-note-act-btn danger" data-note-action="delete" title="${L('Notu sil', 'Delete note')}">×</button>` : ''}
+            </div>
+          ` : ''}
         </div>
         <div class="task-note-content">${UI.escapeHtml(note.content)}</div>
       `;
@@ -4016,24 +4471,29 @@ const Pages = (() => {
     const task = findTaskByIdInBlocks(taskId);
     if (!task) return;
 
-    activeNotesCtx = { taskId: Number(task.id), task, frame };
+    const block = frame ? state.blocks.find(b => b.id == frame.dataset.id) : null;
+    const caps = getBlockCaps(block);
+    activeNotesCtx = { taskId: Number(task.id), task, frame, caps };
     if (els.taskNotesTaskTitle) {
       els.taskNotesTaskTitle.textContent = task.title || L('Adsız Görev', 'Untitled Task');
+    }
+    if (els.taskNotesForm) {
+      els.taskNotesForm.classList.toggle('hidden', !caps.canComment);
     }
     if (els.taskNoteInput) {
       els.taskNoteInput.value = '';
     }
 
-    renderTaskNotesList(task.notes || []);
+    renderTaskNotesList(task.notes || [], caps);
     els.taskNotesModal.classList.remove('hidden');
-    if (els.taskNoteInput) els.taskNoteInput.focus();
+    if (caps.canComment && els.taskNoteInput) els.taskNoteInput.focus();
 
-    // Sunucudan en güncel not listesini de çek
+    // Sunucudan en güncel not listesini de çek (paylaşılan tüm roller okuyabilir)
     try {
       const res = await API.getTaskNotes(task.id);
       if (activeNotesCtx && activeNotesCtx.taskId === Number(task.id)) {
         task.notes = res.notes || [];
-        renderTaskNotesList(task.notes);
+        renderTaskNotesList(task.notes, caps);
         syncRowNotesBadge(task.id, task.notes.length);
       }
     } catch (err) {
@@ -4044,6 +4504,560 @@ const Pages = (() => {
   function closeTaskNotesModal() {
     if (els.taskNotesModal) els.taskNotesModal.classList.add('hidden');
     activeNotesCtx = null;
+  }
+
+  // ==========================================
+  // Çerçeve Paylaşımı Modalı (Salt Okunur)
+  // ==========================================
+  let activeShareCtx = null;
+
+  function updateFrameShareBadge(frame, block, count) {
+    if (block) block.share_count = count;
+    if (!frame) return;
+    const actions = frame.querySelector('.block-actions');
+    const btn = frame.querySelector('.btn-share');
+    if (btn) {
+      btn.classList.toggle('is-shared', count > 0);
+      btn.title = count > 0
+        ? L(`Paylaş (${count} kişiyle paylaşılıyor)`, `Share (shared with ${count})`)
+        : L('Bu çerçeveyi başka kullanıcıyla paylaş (salt okunur)', 'Share frame with another user (read-only)');
+      btn.innerHTML = count > 0 ? `👥<span class="block-share-badge">${count}</span>` : '👥';
+    }
+    if (actions) {
+      const existingHistBtn = actions.querySelector('.btn-history');
+      if (count > 0 || (block && block.is_shared)) {
+        if (!existingHistBtn) {
+          const histBtn = document.createElement('button');
+          histBtn.className = 'block-btn-action btn-history';
+          histBtn.dataset.action = 'block-history';
+          histBtn.title = L('Değişiklik tarihçesi', 'Change history');
+          histBtn.textContent = '🕒';
+          actions.insertBefore(histBtn, btn || null);
+        }
+      } else if (existingHistBtn) {
+        existingHistBtn.remove();
+      }
+    }
+  }
+
+  function renderBlockSharesList(shares) {
+    if (!els.blockShareList) return;
+    const list = Array.isArray(shares) ? shares : [];
+    els.blockShareList.innerHTML = '';
+
+    if (list.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'share-empty';
+      empty.textContent = L('Bu çerçeve henüz kimseyle paylaşılmamış.', 'Not shared with anyone yet.');
+      els.blockShareList.appendChild(empty);
+      return;
+    }
+
+    list.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'share-item';
+      const disp = item.display_name && item.display_name.toLowerCase() !== item.username.toLowerCase()
+        ? `${item.display_name} (@${item.username})`
+        : `@${item.username}`;
+      const perm = ['read', 'comment', 'edit', 'full'].includes(item.permission) ? item.permission : 'read';
+      row.innerHTML = `
+        <div class="share-user-info">
+          <span class="share-user-name">${escAttr(disp)}</span>
+          <span class="share-user-meta">${escAttr(item.created_at ? UI.formatDate(item.created_at) : '')}</span>
+        </div>
+        <div class="share-item-right">
+          <select class="share-role-select" data-user-id="${item.user_id}" aria-label="${escAttr(L('Yetki düzeyi', 'Permission level'))}">
+            <option value="read" ${perm === 'read' ? 'selected' : ''}>${escAttr(L('🔒 Salt Okunur', '🔒 Read-only'))}</option>
+            <option value="comment" ${perm === 'comment' ? 'selected' : ''}>${escAttr(L('💬 Yorumcu', '💬 Commenter'))}</option>
+            <option value="edit" ${perm === 'edit' ? 'selected' : ''}>${escAttr(L('✏️ Düzenleyici', '✏️ Editor'))}</option>
+            <option value="full" ${perm === 'full' ? 'selected' : ''}>${escAttr(L('⚡ Tam Kontrol', '⚡ Full Control'))}</option>
+          </select>
+          <button type="button" class="share-remove-btn" data-user-id="${item.user_id}">${escAttr(L('Kaldır', 'Remove'))}</button>
+        </div>
+      `;
+      els.blockShareList.appendChild(row);
+    });
+  }
+
+  function syncShareSubmitButton() {
+    if (!els.blockShareSubmit) return;
+    const count = activeShareCtx && activeShareCtx.selectedIds ? activeShareCtx.selectedIds.size : 0;
+    els.blockShareSubmit.disabled = count === 0;
+    els.blockShareSubmit.textContent = count > 0
+      ? L(`Seçilenlerle Paylaş (${count})`, `Share with Selected (${count})`)
+      : L('Seçilenlerle Paylaş', 'Share with Selected');
+  }
+
+  function renderShareCandidatesList() {
+    if (!els.blockShareCandidates) return;
+    const ctx = activeShareCtx;
+    els.blockShareCandidates.innerHTML = '';
+
+    if (ctx && ctx.staleServer) {
+      els.blockShareCandidates.innerHTML = `<div class="share-empty">${escAttr(L('Sunucu eski sürümde çalışıyor. Kullanıcı listesini görmek için sunucuyu yeniden başlatın.', 'Server is running an older version. Restart the server to load users.'))}</div>`;
+      if (els.blockShareFilter) els.blockShareFilter.classList.add('hidden');
+      syncShareSubmitButton();
+      return;
+    }
+
+    const allUsers = (ctx && Array.isArray(ctx.allUsers)) ? ctx.allUsers : [];
+    const sharedIds = new Set(((ctx && ctx.shares) || []).map(s => String(s.user_id)));
+    const unshared = allUsers.filter(u => !sharedIds.has(String(u.id)));
+    const unsharedIdSet = new Set(unshared.map(u => Number(u.id)));
+    if (ctx && ctx.selectedIds) {
+      for (const id of [...ctx.selectedIds]) {
+        if (!unsharedIdSet.has(id)) ctx.selectedIds.delete(id);
+      }
+    }
+
+    const q = els.blockShareFilter ? trLower(els.blockShareFilter.value).trim() : '';
+    if (els.blockShareFilter) {
+      els.blockShareFilter.classList.toggle('hidden', unshared.length <= 5 && !q);
+    }
+
+    const candidates = q
+      ? unshared.filter(u => trLower(`${u.display_name || ''} ${u.username}`).includes(q))
+      : unshared;
+
+    if (candidates.length === 0) {
+      const msg = allUsers.length === 0
+        ? L('Sistemde başka kayıtlı kullanıcı yok.', 'No other registered users.')
+        : (unshared.length === 0
+            ? L('Tüm kullanıcılarla zaten paylaşıldı.', 'Already shared with all users.')
+            : L('Aramayla eşleşen kullanıcı yok.', 'No users match filter.'));
+      els.blockShareCandidates.innerHTML = `<div class="share-empty">${escAttr(msg)}</div>`;
+      syncShareSubmitButton();
+      return;
+    }
+
+    candidates.forEach(u => {
+      const uid = Number(u.id);
+      const checked = !!(ctx && ctx.selectedIds && ctx.selectedIds.has(uid));
+      const label = document.createElement('label');
+      label.className = 'share-candidate-item';
+      const hasDisp = u.display_name && u.display_name.toLowerCase() !== u.username.toLowerCase();
+      label.innerHTML = `
+        <input type="checkbox" value="${uid}" ${checked ? 'checked' : ''}>
+        <span class="share-candidate-text">
+          <span class="share-candidate-name">${escAttr(hasDisp ? u.display_name : u.username)}</span>
+          <span class="share-candidate-handle">@${escAttr(u.username)}</span>
+        </span>
+      `;
+      els.blockShareCandidates.appendChild(label);
+    });
+
+    syncShareSubmitButton();
+  }
+
+  async function openShareModal(blockId, frame) {
+    if (!els.blockShareModal) return;
+    const block = state.blocks.find(b => b.id == blockId);
+    if (!block || block.is_shared_readonly) return;
+
+    activeShareCtx = { blockId: Number(blockId), block, frame, shares: [], allUsers: [], selectedIds: new Set(), staleServer: false };
+    if (els.blockShareFrameName) {
+      const label = (block.title || '').trim() || (block.type === 'list' ? L('Görev Listesi', 'Task List') : L('Not Çerçevesi', 'Note Frame'));
+      els.blockShareFrameName.textContent = label;
+    }
+    if (els.blockShareFilter) {
+      els.blockShareFilter.value = '';
+      els.blockShareFilter.classList.add('hidden');
+    }
+    if (els.blockShareCandidates) {
+      els.blockShareCandidates.innerHTML = `<div class="share-empty">${escAttr(L('Yükleniyor...', 'Loading...'))}</div>`;
+    }
+    syncShareSubmitButton();
+    if (els.blockShareList) {
+      els.blockShareList.innerHTML = `<div class="share-empty">${escAttr(L('Yükleniyor...', 'Loading...'))}</div>`;
+    }
+    els.blockShareModal.classList.remove('hidden');
+
+    try {
+      const res = await API.getBlockShares(blockId);
+      if (activeShareCtx && activeShareCtx.blockId === Number(blockId)) {
+        activeShareCtx.shares = res.shares || [];
+        activeShareCtx.staleServer = !Array.isArray(res.users);
+        activeShareCtx.allUsers = Array.isArray(res.users) ? res.users : [];
+        renderShareCandidatesList();
+        renderBlockSharesList(activeShareCtx.shares);
+        updateFrameShareBadge(frame, block, activeShareCtx.shares.length);
+      }
+    } catch (err) {
+      UI.showToast(err.message, 'error');
+    }
+  }
+
+  function closeShareModal() {
+    if (els.blockShareModal) els.blockShareModal.classList.add('hidden');
+    activeShareCtx = null;
+  }
+
+  function setupShareModal() {
+    if (!els.blockShareModal) return;
+
+    if (els.closeBlockShareModal) els.closeBlockShareModal.addEventListener('click', closeShareModal);
+    if (els.doneBlockShareModal) els.doneBlockShareModal.addEventListener('click', closeShareModal);
+    els.blockShareModal.addEventListener('click', (e) => {
+      if (e.target === els.blockShareModal) closeShareModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !els.blockShareModal.classList.contains('hidden')) {
+        closeShareModal();
+      }
+    });
+
+    if (els.blockShareFilter) {
+      els.blockShareFilter.addEventListener('input', () => {
+        renderShareCandidatesList();
+      });
+    }
+    if (els.blockShareCandidates) {
+      els.blockShareCandidates.addEventListener('change', (e) => {
+        const cb = e.target.closest('input[type="checkbox"]');
+        if (!cb || !activeShareCtx) return;
+        const uid = Number(cb.value);
+        if (cb.checked) activeShareCtx.selectedIds.add(uid);
+        else activeShareCtx.selectedIds.delete(uid);
+        syncShareSubmitButton();
+      });
+    }
+
+    if (els.blockShareForm) {
+      els.blockShareForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!activeShareCtx) return;
+        const userIds = [...activeShareCtx.selectedIds];
+        if (userIds.length === 0) return;
+
+        if (els.blockShareSubmit) els.blockShareSubmit.disabled = true;
+        try {
+          const { blockId, block, frame } = activeShareCtx;
+          const permission = (els.blockSharePermission && els.blockSharePermission.value) || 'read';
+          const res = await API.shareBlock(blockId, { user_ids: userIds, permission });
+          if (Array.isArray(res.shares)) {
+            activeShareCtx.shares = res.shares;
+          } else if (res.share) {
+            activeShareCtx.shares.unshift(res.share);
+          }
+          activeShareCtx.selectedIds.clear();
+          renderBlockSharesList(activeShareCtx.shares);
+          updateFrameShareBadge(frame, block, res.share_count !== undefined ? res.share_count : activeShareCtx.shares.length);
+          renderShareCandidatesList();
+          const addedCount = Array.isArray(res.added) ? res.added.length : userIds.length;
+          const roleText = getShareRoleLabel(permission);
+          UI.showToast(
+            L(`${addedCount} kullanıcı ile "${roleText}" yetkisiyle paylaşıldı.`, `Shared with ${P(addedCount, 'user')} as ${roleText}.`),
+            'success'
+          );
+        } catch (err) {
+          UI.showToast(err.message, 'error');
+        } finally {
+          syncShareSubmitButton();
+        }
+      });
+    }
+
+    if (els.blockShareList) {
+      els.blockShareList.addEventListener('change', async (e) => {
+        const sel = e.target.closest('.share-role-select');
+        if (!sel || !activeShareCtx) return;
+        const targetUserId = sel.dataset.userId;
+        const nextPerm = sel.value;
+        const prevItem = activeShareCtx.shares.find(s => String(s.user_id) === String(targetUserId));
+        const prevPerm = prevItem ? prevItem.permission : 'read';
+        sel.disabled = true;
+        try {
+          const res = await API.updateBlockShare(activeShareCtx.blockId, targetUserId, nextPerm);
+          if (prevItem) prevItem.permission = res.share ? res.share.permission : nextPerm;
+          UI.showToast(L(`Yetki güncellendi: ${getShareRoleLabel(nextPerm)}`, `Permission updated: ${getShareRoleLabel(nextPerm)}`), 'success');
+        } catch (err) {
+          sel.value = prevPerm;
+          UI.showToast(err.message, 'error');
+        } finally {
+          sel.disabled = false;
+        }
+      });
+
+      els.blockShareList.addEventListener('click', async (e) => {
+        const rmBtn = e.target.closest('.share-remove-btn');
+        if (!rmBtn || !activeShareCtx) return;
+        const targetUserId = rmBtn.dataset.userId;
+        if (!targetUserId) return;
+        rmBtn.disabled = true;
+        try {
+          const { blockId, block, frame } = activeShareCtx;
+          const res = await API.unshareBlock(blockId, targetUserId);
+          activeShareCtx.shares = activeShareCtx.shares.filter(s => String(s.user_id) !== String(targetUserId));
+          renderBlockSharesList(activeShareCtx.shares);
+          updateFrameShareBadge(frame, block, res.share_count !== undefined ? res.share_count : activeShareCtx.shares.length);
+          renderShareCandidatesList();
+          UI.showToast(L('Paylaşım kaldırıldı.', 'Share removed.'), 'info');
+        } catch (err) {
+          rmBtn.disabled = false;
+          UI.showToast(err.message, 'error');
+        }
+      });
+    }
+  }
+
+  // ==========================================
+  // Paylaşılan Çerçeve Değişiklik Tarihçesi Modalı
+  // ==========================================
+  let activeHistoryCtx = null;
+
+  function computeLineDiffPreview(oldText, newText) {
+    const oldLines = (oldText === null || oldText === undefined ? '' : String(oldText)).split('\n');
+    const newLines = (newText === null || newText === undefined ? '' : String(newText)).split('\n');
+    let start = 0;
+    while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start]) {
+      start++;
+    }
+    let oldEnd = oldLines.length - 1;
+    let newEnd = newLines.length - 1;
+    while (oldEnd >= start && newEnd >= start && oldLines[oldEnd] === newLines[newEnd]) {
+      oldEnd--;
+      newEnd--;
+    }
+    const removed = oldLines.slice(start, oldEnd + 1);
+    const added = newLines.slice(start, newEnd + 1);
+    const MAX_LINES = 4;
+    return {
+      removed: removed.slice(0, MAX_LINES),
+      removedMore: Math.max(0, removed.length - MAX_LINES),
+      added: added.slice(0, MAX_LINES),
+      addedMore: Math.max(0, added.length - MAX_LINES)
+    };
+  }
+
+  function renderDiffHtml(oldVal, newVal, options = {}) {
+    const hasOld = oldVal !== null && oldVal !== undefined && String(oldVal) !== '';
+    const hasNew = newVal !== null && newVal !== undefined && String(newVal) !== '';
+    if (!hasOld && !hasNew) return '';
+
+    if (options.lineDiff && (String(oldVal || '').includes('\n') || String(newVal || '').includes('\n'))) {
+      const diff = computeLineDiffPreview(oldVal, newVal);
+      if (diff.removed.length === 0 && diff.added.length === 0) return '';
+      let html = '<div class="history-diff">';
+      diff.removed.forEach(line => {
+        html += `<div class="history-diff-line history-diff-old">− ${escAttr(line || ' ')}</div>`;
+      });
+      if (diff.removedMore > 0) {
+        html += `<div class="history-diff-more">${escAttr(L(`… ${diff.removedMore} silinen satır daha`, `… ${diff.removedMore} more removed lines`))}</div>`;
+      }
+      diff.added.forEach(line => {
+        html += `<div class="history-diff-line history-diff-new">+ ${escAttr(line || ' ')}</div>`;
+      });
+      if (diff.addedMore > 0) {
+        html += `<div class="history-diff-more">${escAttr(L(`… ${diff.addedMore} eklenen satır daha`, `… ${diff.addedMore} more added lines`))}</div>`;
+      }
+      html += '</div>';
+      return html;
+    }
+
+    let html = '<div class="history-diff">';
+    if (hasOld) {
+      html += `<div class="history-diff-line history-diff-old">− ${escAttr(String(oldVal))}</div>`;
+    }
+    if (hasNew) {
+      html += `<div class="history-diff-line history-diff-new">+ ${escAttr(String(newVal))}</div>`;
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function formatHistoryMeta(action) {
+    switch (action) {
+      case 'task_created': return { icon: '＋', kind: 'add', label: L('Görev ekledi', 'added a task') };
+      case 'subtask_created': return { icon: '↳', kind: 'add', label: L('Alt görev ekledi', 'added a subtask') };
+      case 'task_edited': return { icon: '✎', kind: 'edit', label: L('Görevi düzenledi', 'edited a task') };
+      case 'task_deleted': return { icon: '🗑', kind: 'del', label: L('Görevi sildi', 'deleted a task') };
+      case 'task_completed': return { icon: '✓', kind: 'done', label: L('Görevi tamamladı', 'completed a task') };
+      case 'task_reopened': return { icon: '↺', kind: 'edit', label: L('Görevi tekrar açtı', 'reopened a task') };
+      case 'task_starred': return { icon: '★', kind: 'note', label: L('Görevi yıldızladı', 'starred a task') };
+      case 'task_unstarred': return { icon: '☆', kind: 'edit', label: L('Yıldızı kaldırdı', 'unstarred a task') };
+      case 'task_tags_changed': return { icon: '🏷', kind: 'edit', label: L('Etiketleri değiştirdi', 'updated tags on') };
+      case 'task_format_changed': return { icon: 'Aa', kind: 'edit', label: L('Biçimi değiştirdi', 'changed formatting on') };
+      case 'task_reordered': return { icon: '↕', kind: 'edit', label: L('Görev sırasını değiştirdi', 'reordered tasks') };
+      case 'task_note_added': return { icon: '💬', kind: 'note', label: L('Takip notu ekledi', 'added a note to') };
+      case 'task_note_edited': return { icon: '💬', kind: 'edit', label: L('Takip notunu düzenledi', 'edited a note on') };
+      case 'task_note_deleted': return { icon: '💬', kind: 'del', label: L('Takip notunu sildi', 'deleted a note on') };
+      case 'note_edited': return { icon: '📝', kind: 'edit', label: L('Not içeriğini güncelledi', 'edited the note content') };
+      case 'note_completed': return { icon: '✓', kind: 'done', label: L('Notu tamamlandı işaretledi', 'marked the note completed') };
+      case 'note_reopened': return { icon: '↺', kind: 'edit', label: L('Notu tekrar aktife aldı', 'reopened the note') };
+      case 'frame_renamed': return { icon: '✎', kind: 'edit', label: L('Çerçeve başlığını değiştirdi', 'renamed the frame') };
+      case 'frame_format_changed': return { icon: 'Aa', kind: 'edit', label: L('Not biçimini değiştirdi', 'changed note formatting') };
+      case 'share_added': return { icon: '👥', kind: 'share', label: L('Paylaşım ekledi', 'shared frame with') };
+      case 'share_updated': return { icon: '🔑', kind: 'share', label: L('Paylaşım yetkisini güncelledi', 'updated permission for') };
+      case 'share_removed': return { icon: '✕', kind: 'del', label: L('Paylaşımı kaldırdı', 'removed access for') };
+      default: return { icon: '•', kind: 'edit', label: action };
+    }
+  }
+
+  function formatHistoryEntry(entry) {
+    const meta = formatHistoryMeta(entry.action);
+    const username = entry.actor_username || L('bilinmeyen', 'unknown');
+    const hasDisp = entry.actor_display_name && entry.actor_display_name.toLowerCase() !== username.toLowerCase();
+    const actorName = hasDisp ? entry.actor_display_name : username;
+    const whenText = entry.created_at ? UI.formatDate(entry.created_at) : '';
+    const isShareAction = entry.action === 'share_added' || entry.action === 'share_updated' || entry.action === 'share_removed';
+    const showTarget = entry.target_title && entry.action !== 'note_edited' && entry.action !== 'note_completed' && entry.action !== 'note_reopened' && entry.action !== 'frame_renamed' && entry.action !== 'frame_format_changed';
+
+    const oldDiffVal = isShareAction && entry.old_value ? getShareRoleLabel(entry.old_value) : entry.old_value;
+    const newDiffVal = isShareAction && entry.new_value ? getShareRoleLabel(entry.new_value) : entry.new_value;
+
+    let diffHtml = '';
+    if (entry.action === 'task_deleted') {
+      diffHtml = '';
+    } else if (entry.action === 'note_edited') {
+      diffHtml = renderDiffHtml(oldDiffVal, newDiffVal, { lineDiff: true });
+    } else if (entry.action === 'task_created' || entry.action === 'subtask_created') {
+      diffHtml = newDiffVal ? renderDiffHtml(null, newDiffVal) : '';
+    } else if (entry.action === 'share_added') {
+      diffHtml = newDiffVal ? renderDiffHtml(null, newDiffVal) : '';
+    } else if (entry.action === 'share_removed') {
+      diffHtml = oldDiffVal ? renderDiffHtml(oldDiffVal, null) : '';
+    } else {
+      diffHtml = renderDiffHtml(oldDiffVal, newDiffVal);
+    }
+
+    const row = document.createElement('div');
+    row.className = 'history-item';
+    row.innerHTML = `
+      <span class="history-icon kind-${escAttr(meta.kind)}">${escAttr(meta.icon)}</span>
+      <div class="history-content">
+        <div class="history-head">
+          <span class="history-actor">${escAttr(actorName)}${hasDisp ? `<span class="history-actor-handle">@${escAttr(username)}</span>` : ''}</span>
+          <span class="history-time">${escAttr(whenText)}</span>
+        </div>
+        <div class="history-summary">
+          ${escAttr(meta.label)}${showTarget ? `: <span class="history-target">${escAttr(entry.target_title)}</span>` : ''}
+        </div>
+        ${diffHtml}
+      </div>
+    `;
+    return row;
+  }
+
+  function renderBlockHistory() {
+    if (!els.blockHistoryList || !activeHistoryCtx) return;
+    const { items, filterUserId } = activeHistoryCtx;
+    const filtered = filterUserId
+      ? items.filter(it => String(it.user_id) === String(filterUserId))
+      : items;
+
+    if (els.blockHistoryCount) {
+      els.blockHistoryCount.textContent = String(filtered.length);
+    }
+
+    els.blockHistoryList.innerHTML = '';
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'history-empty';
+      empty.textContent = L('Henüz kayıtlı değişiklik yok.', 'No recorded changes yet.');
+      els.blockHistoryList.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    filtered.forEach(entry => {
+      frag.appendChild(formatHistoryEntry(entry));
+    });
+    els.blockHistoryList.appendChild(frag);
+  }
+
+  function syncHistoryActorFilter(items) {
+    if (!els.blockHistoryActorFilter || !activeHistoryCtx) return;
+    const actors = new Map();
+    items.forEach(it => {
+      const uid = String(it.user_id || '');
+      if (!uid || actors.has(uid)) return;
+      const uname = it.actor_username || L('bilinmeyen', 'unknown');
+      const disp = it.actor_display_name && it.actor_display_name.toLowerCase() !== uname.toLowerCase()
+        ? `${it.actor_display_name} (@${uname})`
+        : `@${uname}`;
+      actors.set(uid, disp);
+    });
+
+    if (actors.size < 2) {
+      els.blockHistoryActorFilter.classList.add('hidden');
+      activeHistoryCtx.filterUserId = '';
+      return;
+    }
+
+    const prev = activeHistoryCtx.filterUserId && actors.has(activeHistoryCtx.filterUserId)
+      ? activeHistoryCtx.filterUserId
+      : '';
+    activeHistoryCtx.filterUserId = prev;
+    els.blockHistoryActorFilter.innerHTML = `<option value="">${escAttr(L('Tüm kullanıcılar', 'All users'))}</option>` +
+      [...actors.entries()].map(([uid, label]) => `<option value="${escAttr(uid)}"${uid === prev ? ' selected' : ''}>${escAttr(label)}</option>`).join('');
+    els.blockHistoryActorFilter.classList.remove('hidden');
+  }
+
+  async function loadBlockHistory(blockId) {
+    if (!els.blockHistoryList) return;
+    els.blockHistoryList.innerHTML = `<div class="history-empty">${escAttr(L('Yükleniyor...', 'Loading...'))}</div>`;
+    try {
+      const res = await API.getBlockHistory(blockId, 100);
+      if (!activeHistoryCtx || activeHistoryCtx.blockId !== Number(blockId)) return;
+      const items = Array.isArray(res.history) ? res.history : [];
+      activeHistoryCtx.items = items;
+      syncHistoryActorFilter(items);
+      renderBlockHistory();
+    } catch (err) {
+      if (activeHistoryCtx && activeHistoryCtx.blockId === Number(blockId)) {
+        els.blockHistoryList.innerHTML = `<div class="history-empty">${escAttr(err.message)}</div>`;
+      }
+      UI.showToast(err.message, 'error');
+    }
+  }
+
+  async function openHistoryModal(blockId) {
+    if (!els.blockHistoryModal) return;
+    const block = state.blocks.find(b => b.id == blockId);
+    activeHistoryCtx = { blockId: Number(blockId), items: [], filterUserId: '' };
+
+    if (els.blockHistoryFrameName) {
+      const label = (block && block.title && block.title.trim())
+        ? block.title.trim()
+        : (block && block.type === 'list' ? L('Görev Listesi', 'Task List') : L('Not Çerçevesi', 'Note Frame'));
+      els.blockHistoryFrameName.textContent = label;
+    }
+    if (els.blockHistoryCount) els.blockHistoryCount.textContent = '0';
+    if (els.blockHistoryActorFilter) els.blockHistoryActorFilter.classList.add('hidden');
+    els.blockHistoryModal.classList.remove('hidden');
+
+    await loadBlockHistory(blockId);
+  }
+
+  function closeHistoryModal() {
+    if (els.blockHistoryModal) els.blockHistoryModal.classList.add('hidden');
+    activeHistoryCtx = null;
+  }
+
+  function setupHistoryModal() {
+    if (!els.blockHistoryModal) return;
+    if (els.closeBlockHistoryModal) els.closeBlockHistoryModal.addEventListener('click', closeHistoryModal);
+    if (els.doneBlockHistoryModal) els.doneBlockHistoryModal.addEventListener('click', closeHistoryModal);
+    els.blockHistoryModal.addEventListener('click', (e) => {
+      if (e.target === els.blockHistoryModal) closeHistoryModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !els.blockHistoryModal.classList.contains('hidden')) {
+        closeHistoryModal();
+      }
+    });
+    if (els.refreshBlockHistoryBtn) {
+      els.refreshBlockHistoryBtn.addEventListener('click', () => {
+        if (activeHistoryCtx) loadBlockHistory(activeHistoryCtx.blockId);
+      });
+    }
+    if (els.blockHistoryActorFilter) {
+      els.blockHistoryActorFilter.addEventListener('change', () => {
+        if (!activeHistoryCtx) return;
+        activeHistoryCtx.filterUserId = els.blockHistoryActorFilter.value || '';
+        renderBlockHistory();
+      });
+    }
   }
 
   function setupTaskNotesModal() {
@@ -4113,7 +5127,7 @@ const Pages = (() => {
             els.taskNoteInput.value = '';
             els.taskNoteInput.focus();
           }
-          renderTaskNotesList(task.notes);
+          renderTaskNotesList(task.notes, activeNotesCtx.caps);
           syncRowNotesBadge(taskId, task.notes.length);
           if (frame) setSaveHint(frame, L('Not eklendi ✔', 'Note added ✔'));
         } catch (err) {
@@ -4149,7 +5163,7 @@ const Pages = (() => {
           try {
             await API.deleteTaskNote(taskId, noteId);
             task.notes = (task.notes || []).filter(n => Number(n.id) !== noteId);
-            renderTaskNotesList(task.notes);
+            renderTaskNotesList(task.notes, activeNotesCtx.caps);
             syncRowNotesBadge(taskId, task.notes.length);
             if (frame) setSaveHint(frame, L('Not silindi', 'Note deleted'));
           } catch (err) {
@@ -4210,7 +5224,7 @@ const Pages = (() => {
               noteObj.content = res.note.content;
               noteObj.updated_at = res.note.updated_at;
             }
-            renderTaskNotesList(task.notes);
+            renderTaskNotesList(task.notes, activeNotesCtx.caps);
             if (frame) setSaveHint(frame, L('Not güncellendi ✔', 'Note updated ✔'));
           } catch (err) {
             UI.showToast(err.message, 'error');

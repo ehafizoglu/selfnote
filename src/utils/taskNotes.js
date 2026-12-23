@@ -15,10 +15,12 @@ function attachNotesToTasks(tasks) {
 
   const placeholders = ids.map(() => '?').join(',');
   const rows = queryAll(
-    `SELECT id, task_id, content, created_at, updated_at
-     FROM task_notes
-     WHERE task_id IN (${placeholders})
-     ORDER BY created_at DESC, id DESC`,
+    `SELECT tn.id, tn.task_id, tn.user_id, tn.content, tn.created_at, tn.updated_at,
+            u.username AS author_username, u.display_name AS author_display_name
+     FROM task_notes tn
+     LEFT JOIN users u ON u.id = tn.user_id
+     WHERE tn.task_id IN (${placeholders})
+     ORDER BY tn.created_at DESC, tn.id DESC`,
     ...ids
   );
 
@@ -32,6 +34,9 @@ function attachNotesToTasks(tasks) {
     list.push({
       id: row.id,
       task_id: row.task_id,
+      user_id: row.user_id,
+      author_username: row.author_username || null,
+      author_display_name: row.author_display_name || null,
       content: row.content,
       created_at: row.created_at,
       updated_at: row.updated_at

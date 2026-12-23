@@ -116,6 +116,33 @@ db.exec(`
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS block_shares (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    block_id INTEGER NOT NULL,
+    owner_user_id INTEGER NOT NULL,
+    shared_with_user_id INTEGER NOT NULL,
+    permission TEXT NOT NULL DEFAULT 'read' CHECK (permission IN ('read', 'comment', 'edit', 'full')),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(block_id, shared_with_user_id),
+    FOREIGN KEY (block_id) REFERENCES blocks(id) ON DELETE CASCADE,
+    FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (shared_with_user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS block_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    block_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    target_id INTEGER,
+    target_title TEXT,
+    old_value TEXT,
+    new_value TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (block_id) REFERENCES blocks(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
   CREATE INDEX IF NOT EXISTS idx_tasks_user_id ON tasks(user_id);
   CREATE INDEX IF NOT EXISTS idx_tasks_is_completed ON tasks(is_completed);
   CREATE INDEX IF NOT EXISTS idx_tasks_created_at ON tasks(created_at);
@@ -127,6 +154,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_task_notes_task_id ON task_notes(task_id);
   CREATE INDEX IF NOT EXISTS idx_task_notes_user_id ON task_notes(user_id);
   CREATE INDEX IF NOT EXISTS idx_task_notes_task_created ON task_notes(task_id, created_at DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_block_shares_block_id ON block_shares(block_id);
+  CREATE INDEX IF NOT EXISTS idx_block_shares_recipient ON block_shares(shared_with_user_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_block_history_block_created ON block_history(block_id, created_at DESC, id DESC);
 `);
 
 // Migration for older databases: link tasks to page blocks (nullable)
@@ -283,6 +313,49 @@ try {
   }
 } catch (err) {
   console.error('[DB] Migration error:', err.message);
+}
+
+// Migration: expand block_shares permission CHECK constraint to ('read', 'comment', 'edit', 'full')
+try {
+  const bsRow = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'block_shares'`).get();
+  if (bsRow && bsRow.sql && !bsRow.sql.includes("'full'")) {
+    db.exec(`PRAGMA foreign_keys = OFF;`);
+    try {
+      db.exec(`BEGIN`);
+      db.exec(`
+        CREATE TABLE block_shares_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          block_id INTEGER NOT NULL,
+          owner_user_id INTEGER NOT NULL,
+          shared_with_user_id INTEGER NOT NULL,
+          permission TEXT NOT NULL DEFAULT 'read' CHECK (permission IN ('read', 'comment', 'edit', 'full')),
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(block_id, shared_with_user_id),
+          FOREIGN KEY (block_id) REFERENCES blocks(id) ON DELETE CASCADE,
+          FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE,
+          FOREIGN KEY (shared_with_user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+        INSERT INTO block_shares_new (id, block_id, owner_user_id, shared_with_user_id, permission, created_at)
+        SELECT id, block_id, owner_user_id, shared_with_user_id,
+               CASE WHEN permission IN ('read', 'comment', 'edit', 'full') THEN permission ELSE 'read' END,
+               created_at
+        FROM block_shares;
+        DROP TABLE block_shares;
+        ALTER TABLE block_shares_new RENAME TO block_shares;
+        CREATE INDEX IF NOT EXISTS idx_block_shares_block_id ON block_shares(block_id);
+        CREATE INDEX IF NOT EXISTS idx_block_shares_recipient ON block_shares(shared_with_user_id, created_at DESC);
+      `);
+      db.exec(`COMMIT`);
+      console.log('[DB] Migration: expanded block_shares permission constraint (read, comment, edit, full).');
+    } catch (innerErr) {
+      try { db.exec(`ROLLBACK`); } catch (_) {}
+      throw innerErr;
+    } finally {
+      db.exec(`PRAGMA foreign_keys = ON;`);
+    }
+  }
+} catch (err) {
+  console.error('[DB] Migration error (block_shares):', err.message);
 }
 
 const stmtCache = new Map();

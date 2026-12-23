@@ -47,7 +47,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%236366f1'><path d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/></svg>">
   
   <!-- Sistem fontlarıyla anında açılır (kurumsal proxy/dış ağ beklemesi yok) -->
-  <link rel="stylesheet" href="/css/styles.css?v=45">
+  <link rel="stylesheet" href="/css/styles.css?v=53">
 </head>
 <body>
   <noscript>
@@ -631,11 +631,74 @@
     </div>
   </div>
 
+  <!-- SHARE BLOCK MODAL (Çerçeve Paylaşımı — Salt Okunur) -->
+  <div id="block-share-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="block-share-modal-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="block-share-modal-title">👥 Çerçeveyi Paylaş</h3>
+        <button type="button" id="close-block-share-modal" class="btn-close" aria-label="Kapat">&times;</button>
+      </div>
+      <div class="modal-form">
+        <p id="block-share-frame-name" class="share-frame-subtitle"></p>
+        <p class="share-readonly-hint">🛡️ Her kullanıcı için yetki düzeyi seçebilirsiniz. Çerçevenin kendisi hiçbir paylaşılan kullanıcı tarafından silinemez.</p>
+        <form id="block-share-form" class="share-picker-form">
+          <div class="share-picker-head">
+            <span class="share-list-label">Kullanıcı Seç</span>
+            <input type="search" id="block-share-filter" class="form-control share-filter-input hidden" placeholder="Listede ara..." autocomplete="off">
+          </div>
+          <div id="block-share-candidates" class="share-candidates-list"></div>
+          <div class="share-picker-actions">
+            <select id="block-share-permission" class="form-control share-perm-select" aria-label="Yetki düzeyi">
+              <option value="read">🔒 Salt Okunur (Viewer)</option>
+              <option value="comment">💬 Yorumcu (Sadece Not)</option>
+              <option value="edit">✏️ Düzenleyici (Ekle/Sil Yok)</option>
+              <option value="full">⚡ Tam Kontrol (Görev Ekle/Sil)</option>
+            </select>
+            <button type="submit" id="block-share-submit" class="btn btn-primary btn-sm" disabled>Seçilenlerle Paylaş</button>
+          </div>
+        </form>
+        <div class="share-list-wrap">
+          <div class="share-list-label">Paylaşılan Kişiler</div>
+          <div id="block-share-list" class="share-list"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="done-block-share-modal">Kapat</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BLOCK HISTORY MODAL (Paylaşılan Çerçeve Değişiklik Tarihçesi) -->
+  <div id="block-history-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="block-history-modal-title">
+    <div class="modal-card history-modal-card">
+      <div class="modal-header">
+        <div class="task-notes-header-info">
+          <h3 id="block-history-modal-title">🕒 Değişiklik Tarihçesi</h3>
+          <span id="block-history-count" class="task-notes-count-badge">0</span>
+        </div>
+        <div class="history-header-actions">
+          <button type="button" id="refresh-block-history-btn" class="block-btn-action history-refresh-btn" title="Tarihçeyi yenile" aria-label="Tarihçeyi yenile">↻</button>
+          <button type="button" id="close-block-history-modal" class="btn-close" aria-label="Kapat">&times;</button>
+        </div>
+      </div>
+      <div class="modal-form history-modal-body">
+        <div class="history-toolbar">
+          <p id="block-history-frame-name" class="share-frame-subtitle history-frame-name"></p>
+          <select id="block-history-actor-filter" class="form-control history-filter-select hidden" aria-label="Kullanıcıya göre filtrele"></select>
+        </div>
+        <div id="block-history-list" class="history-list"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="done-block-history-modal">Kapat</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Scripts -->
-  <script src="/js/i18n.js?v=45"></script>
-  <script src="/js/api.js?v=45"></script>
-  <script src="/js/ui.js?v=45"></script>
-  <script src="/js/pages.js?v=45"></script>
-  <script src="/js/app.js?v=45"></script>
+  <script src="/js/i18n.js?v=53"></script>
+  <script src="/js/api.js?v=53"></script>
+  <script src="/js/ui.js?v=53"></script>
+  <script src="/js/pages.js?v=53"></script>
+  <script src="/js/app.js?v=53"></script>
 </body>
 </html>

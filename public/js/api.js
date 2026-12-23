@@ -313,6 +313,42 @@ const API = (() => {
       });
     },
 
+    // Frame Sharing (Çerçeve Bazında Salt Okunur Paylaşım)
+    async getSharedBlocks() {
+      return request('/api/blocks/shared-with-me');
+    },
+
+    async getBlockShares(blockId) {
+      return request(`/api/blocks/${encodeURIComponent(blockId)}/shares`);
+    },
+
+    async shareBlock(blockId, target) {
+      const payload = Array.isArray(target)
+        ? { user_ids: target }
+        : (target && typeof target === 'object' ? target : { username: target });
+      return request(`/api/blocks/${encodeURIComponent(blockId)}/shares`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+    },
+
+    async updateBlockShare(blockId, targetUserId, permission) {
+      return request(`/api/blocks/${encodeURIComponent(blockId)}/shares/${encodeURIComponent(targetUserId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ permission })
+      });
+    },
+
+    async unshareBlock(blockId, targetUserId) {
+      return request(`/api/blocks/${encodeURIComponent(blockId)}/shares/${encodeURIComponent(targetUserId)}`, {
+        method: 'DELETE'
+      });
+    },
+
+    async getBlockHistory(blockId, limit = 100) {
+      return request(`/api/blocks/${encodeURIComponent(blockId)}/history?limit=${encodeURIComponent(limit)}`);
+    },
+
     // Export & Import (Yedek İndir / Yükle & Excel Raporu)
     getExportUrl() {
       return `/api/tasks/export?token=${getToken()}`;
