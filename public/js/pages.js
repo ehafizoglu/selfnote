@@ -3438,6 +3438,9 @@ const Pages = (() => {
     }
 
     els.blocksList.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.mini-task-tags, .mini-notes-pill, .mini-check-btn')) {
+        return;
+      }
       const row = e.target.closest('.mini-task:not(.pending)');
       if (row) {
         setActiveTaskRow(row);
@@ -3447,6 +3450,9 @@ const Pages = (() => {
     });
 
     els.blocksList.addEventListener('focusin', (e) => {
+      if (e.target.closest('.mini-task-tags, .mini-notes-pill, .mini-check-btn')) {
+        return;
+      }
       const row = e.target.closest('.mini-task:not(.pending)');
       if (row) setActiveTaskRow(row);
     });
@@ -3557,6 +3563,7 @@ const Pages = (() => {
         const row = e.target.closest('.mini-task');
         // Geçici alt görev yazma satırında (henüz DB kaydı yok) updateTask tetikleme!
         if (!row || row.classList.contains('pending') || !row.dataset.id) return;
+        row.classList.remove('is-active');
         const taskId = row.dataset.id;
         // Yazarken state'i ANINDA güncelle: kolon değişimi gibi yeniden çizimler
         // girilen son metni görmeli (istek henüz debounce'da bekliyor olabilir!)
