@@ -45,7 +45,7 @@
 - **Bilingual UI, Themes, Backup & Admin Panel:**
   - Instant **EN / TR** language switch and **Dark / Light** theme toggle.
   - 1-click **JSON Backup Export (`⬇`) & Import (`⬆`)** with *Merge* and *Full Restore* modes.
-  - Built-in **Admin Panel** (`/admin.html`) for user activity overview and account management.
+  - Built-in **Admin Panel** (`/admin.html`) for user activity overview and account management, plus self-service **Change Password** in the profile menu (revokes older sessions).
 - **Zero External Database Required:**
   - Uses Node.js 22's built-in **SQLite** in WAL mode (`./data/selfnote.db`), with **bcrypt** password hashing and **JWT** authentication.
 
@@ -73,7 +73,7 @@ The installer sets up Node.js 22, generates a secure `.env`, installs production
 
 #### Update a Running VPS
 ```bash
-cd /opt/selfnote && git pull && npm install --omit=dev && sudo systemctl restart selfnote
+cd /opt/selfnote && git pull && npm ci --omit=dev && sudo systemctl restart selfnote
 ```
 
 ---
@@ -117,7 +117,7 @@ cd /opt/selfnote && git pull && npm install --omit=dev && sudo systemctl restart
 - **EN/TR Dil, Tema, Yedekleme & Yönetim Paneli:**
   - Anlık **EN / TR** dil değişimi ve **Karanlık / Aydınlık** tema desteği.
   - Tek tıkla **JSON Yedek İndir (`⬇`)** ve önizlemeli **Yedek İçe Aktar (`⬆`)** (*Birleştir* veya *Tam Geri Yükle*).
-  - Kullanıcı aktivite özeti ve hesap yönetimi için yerleşik **Yönetim Paneli** (`/admin.html`).
+  - Kullanıcı aktivite özeti ve hesap yönetimi için yerleşik **Yönetim Paneli** (`/admin.html`) ve profil menüsünde eski oturumları iptal eden **Şifre Değiştir** özelliği.
 - **Harici Veritabanı Gerektirmez:**
   - Node.js 22 dahili **SQLite** (WAL modu, `./data/selfnote.db`), **bcrypt** şifreleme ve **JWT** oturum güvenliği.
 

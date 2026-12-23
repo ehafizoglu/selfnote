@@ -18,7 +18,7 @@ sudo apt update -y
 sudo apt install -y git ca-certificates curl
 sudo mkdir -p /opt/selfnote
 sudo chown "$USER:$USER" /opt/selfnote
-git clone https://github.com/KULLANICI_ADINIZ/SelfNote.git /opt/selfnote
+git clone https://github.com/ehafizoglu/selfnote.git /opt/selfnote
 cd /opt/selfnote
 sudo bash deploy/install.sh
 ```
@@ -28,11 +28,10 @@ sudo bash deploy/install.sh
 Güncelleme yapmak için sunucuda sadece:
 
 ```bash
-cd /opt/selfnote
-git pull
-npm install --omit=dev
-sudo systemctl restart selfnote
+cd /opt/selfnote && git pull && npm ci --omit=dev && sudo systemctl restart selfnote
 ```
+
+> `npm ci --omit=dev` kullanmak sunucudaki `package-lock.json` dosyasını kirletmez. Servis yeniden başladığında tüm SQLite şema geçişleri (`block_shares` 4 seviyeli yetkiler, `block_history`, `task_notes`, `blocks.is_completed` vb.) **otomatik çalışır**; elle SQL çalıştırmanıza gerek yoktur.
 
 ---
 
@@ -166,14 +165,18 @@ sqlite3 data/selfnote.db ".backup 'backup-$(date +%F).db'"
 cp data/selfnote.db backup-$(date +%F).db
 ```
 
-Öneri: günlük cron:
+Öneri: günlük cron (`backups/` klasörünü önceden oluşturun):
+
+```bash
+mkdir -p /opt/selfnote/backups
+```
 
 ```cron
 # crontab -e
-0 3 * * * cp /opt/selfnote/data/selfnote.db /opt/selfnote/backups/$(date +\%F).db
+0 3 * * * sqlite3 /opt/selfnote/data/selfnote.db ".backup '/opt/selfnote/backups/selfnote-$(date +\%F).db'"
 ```
 
-(Database yazılırken tutarlılık için `sqlite3 .backup` komutu en güvenlisidir.)
+(SQLite WAL modunda veritabanı yazılırken tutarlılık için düz `cp` yerine `sqlite3 .backup` komutu en güvenlisidir.)
 
 ## Sorun giderme
 
@@ -182,23 +185,37 @@ cp data/selfnote.db backup-$(date +%F).db
 | `Endpoint bulunamadı` / alanlar yok sayılıyor | `sudo journalctl -u selfnote -e` — betik sürümü; `git pull`/zip güncelleyip yeniden başlatın |
 | `'--experimental-sqlite'` yok | Node 22.12+ kurulu mu? `node -v` |
 | 502 Bad Gateway | Servis çalışmıyor: `sudo systemctl restart selfnote` |
+| `package-lock.json` merge çakışması | `cd /opt/selfnote && git checkout -- package-lock.json && git pull && npm ci --omit=dev && sudo systemctl restart selfnote` |
 | Port çakışması `EADDRINUSE` | `PORT` değerini `.env`'den değiştirin, `sudo systemctl restart selfnote` |
 
 ---
 
-## Admin Panel (`/admin`)
+## Yönetim Paneli & Şifre Değiştirme / Admin Panel (`/admin`)
 
-User activity report and password management dashboard: `https://yourdomain.com/admin`
+**TR**
+- Kullanıcı aktivite raporu ve şifre yönetimi paneli: `https://alanadiniz.com/admin`
+- `/admin` erişimi için sunucudaki `/opt/selfnote/.env` dosyasına yönetici kullanıcı adlarını ekleyin (birden fazla için virgülle ayırın):
 
-Add the admin account username(s) to `.env` on the server (comma-separated for multiple admins):
-
+```env
+ADMIN_USERNAMES=kullanici_adiniz
+# İsteğe bağlı: günlük kayıt grafiği için UTC saat farkı (varsayılan: 3)
+ADMIN_TZ_OFFSET=3
 ```
+
+- Ardından servisi yeniden başlatın: `sudo systemctl restart selfnote`
+- `ADMIN_USERNAMES` boş bırakılırsa hiçbir kullanıcı yönetim paneline erişemez.
+- Normal kullanıcılar da sağ üstteki profil menüsünden **Şifre Değiştir** ile kendi şifrelerini değiştirebilir; şifre değiştiğinde o kullanıcının eski oturumları (`pwd_changed_at`) otomatik sonlandırılır (aktif tarayıcı yeni token ile oturuma devam eder).
+
+**EN**
+- User activity report and password management dashboard: `https://yourdomain.com/admin`
+- Add admin username(s) to `/opt/selfnote/.env` on the server (comma-separated for multiple admins):
+
+```env
 ADMIN_USERNAMES=your_username
 # Optional: UTC offset in hours for the daily registration chart (default: 3)
 ADMIN_TZ_OFFSET=3
 ```
 
-Then restart the service: `sudo systemctl restart selfnote`
-
-If `ADMIN_USERNAMES` is empty, no user has admin access. When an admin sets a user's password,
-all active sessions for that user are terminated and they must sign in again with the new password.
+- Then restart the service: `sudo systemctl restart selfnote`
+- If `ADMIN_USERNAMES` is empty, no user has admin access.
+- Regular users can also update their own passwords from the profile menu (**Change Password**); all older sessions for that user are revoked (`pwd_changed_at`) while the active browser seamlessly receives a fresh token. When an admin resets a user's password, all active sessions for that user are terminated and they must sign in again.

@@ -26,9 +26,14 @@ echo "==> Node surumu: $(node -v)"
 # ---------------------------------------------------------------------------
 # 2) Bagimliliklar
 # ---------------------------------------------------------------------------
-echo "==> npm install --omit=dev"
 mkdir -p data
-npm install --omit=dev
+if [ -f package-lock.json ]; then
+  echo "==> npm ci --omit=dev"
+  npm ci --omit=dev
+else
+  echo "==> npm install --omit=dev"
+  npm install --omit=dev
+fi
 
 # ---------------------------------------------------------------------------
 # 3) .env (yoksa guclu JWT_SECRET ile olustur)
@@ -37,12 +42,13 @@ if [ ! -f .env ]; then
   if [ -f .env.example ]; then
     cp .env.example .env
   else
-    printf 'PORT=3000\nJWT_SECRET=%s\nDB_PATH=./data/selfnote.db\nNODE_ENV=production\n' "$(openssl rand -hex 32)" > .env
+    printf 'PORT=3000\nJWT_SECRET=%s\nDB_PATH=./data/selfnote.db\nNODE_ENV=production\nADMIN_USERNAMES=\nADMIN_TZ_OFFSET=3\n' "$(openssl rand -hex 32)" > .env
   fi
   SECRET="$(openssl rand -hex 32)"
   sed -i "s|^JWT_SECRET=.*|JWT_SECRET=${SECRET}|" .env
   chmod 600 .env
-  echo "==> .env olusturuldu (JWT_SECRET otomatik uretildi). PORT ve DB_PATH'i isterseniz duzenleyin."
+  echo "==> .env olusturuldu (JWT_SECRET otomatik uretildi)."
+  echo "==> PORT, DB_PATH ve /admin erisimi icin ADMIN_USERNAMES degerlerini duzenleyebilirsiniz."
 else
   echo "==> .env zaten var, korunuyor."
 fi
@@ -64,15 +70,15 @@ ExecStart=${NODE_BIN} --experimental-sqlite src/server.js
 Restart=always
 RestartSec=3
 Environment=NODE_ENV=production
-Environment=PORT=3000
 SyslogIdentifier=selfnote
 
 [Install]
 WantedBy=multi-user.target
 EOF
   systemctl daemon-reload
-  systemctl enable --now selfnote
-  echo "==> systemd servisi kuruldu: selfnote"
+  systemctl enable selfnote
+  systemctl restart selfnote
+  echo "==> systemd servisi kuruldu ve yeniden baslatildi: selfnote"
 else
   echo "==> systemd kurulumu atlandi. Test icin: node --experimental-sqlite src/server.js"
 fi
@@ -80,11 +86,19 @@ fi
 # ---------------------------------------------------------------------------
 # 5) Saglik kontrolu
 # ---------------------------------------------------------------------------
+APP_PORT="3000"
+if [ -f .env ]; then
+  ENV_PORT="$(grep -E '^PORT=' .env | tail -n1 | cut -d= -f2 | tr -d '\r' | xargs || true)"
+  if [ -n "$ENV_PORT" ]; then
+    APP_PORT="$ENV_PORT"
+  fi
+fi
+
 sleep 2
-if curl -fs http://localhost:3000/api/health; then
+if curl -fs "http://127.0.0.1:${APP_PORT}/api/health"; then
   echo ""
   echo "=========================================================="
-  echo " SelfNote calisiyor: http://VPS_IP_ADRESINIZ:3000"
+  echo " SelfNote calisiyor: http://VPS_IP_ADRESINIZ:${APP_PORT}"
   echo " Loglar icin  : sudo journalctl -u selfnote -f"
   echo " Yeniden baslatmak icin: sudo systemctl restart selfnote"
   echo "=========================================================="
