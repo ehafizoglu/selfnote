@@ -4721,12 +4721,28 @@ body.task-dragging * {
 @media (hover: hover) {
   .user-menu:hover .user-menu-pop { display: block; }
 }
+@media (min-width: 641px) {
+  .um-item#um-change-password { border-bottom: 1px solid var(--border-color); border-radius: 0 0 12px 12px; box-shadow: var(--shadow-lg); }
+}
 @media (max-width: 640px) {
   /* On phones hide display name (keep avatar only) and move sign out into the menu */
   .app-header .user-profile { padding: 3px; }
   .app-header #logout-btn { display: none; }
   .um-logout { display: flex; }
   .user-menu-pop { position: fixed; top: 86px; right: 10px; padding-top: 0; min-width: 220px; }
+}
+.cp-error-msg {
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #dc2626;
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+[data-theme="dark"] .cp-error-msg {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
 }
 
 /* ==========================================================================

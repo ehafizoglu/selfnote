@@ -91,6 +91,17 @@ const API = (() => {
       return request('/api/auth/me');
     },
 
+    async changePassword(currentPassword, newPassword) {
+      const data = await request('/api/auth/change-password', {
+        method: 'PUT',
+        body: JSON.stringify({ currentPassword, newPassword })
+      });
+      if (data.token && data.user) {
+        setSession(data.token, data.user);
+      }
+      return data;
+    },
+
     // Tasks
     async getTasks(params = {}) {
       const query = new URLSearchParams();

@@ -112,6 +112,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.lang-btn').forEach(b => b.addEventListener('click', () => switchLanguage(b.dataset.lang)));
     setupEventListeners();
     setupUserMenu();
+    setupChangePasswordModal();
 
     const token = API.getToken();
     if (!token) {
@@ -159,8 +160,107 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!menu.classList.contains('open')); } });
     document.addEventListener('click', (e) => { if (!menu.contains(e.target)) setOpen(false); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+    const changePwdBtn = document.getElementById('um-change-password');
+    if (changePwdBtn) changePwdBtn.addEventListener('click', () => { setOpen(false); openChangePasswordModal(); });
     const out = document.getElementById('um-logout');
     if (out) out.addEventListener('click', () => { setOpen(false); document.getElementById('logout-btn').click(); });
+  }
+
+  function openChangePasswordModal() {
+    const modal = document.getElementById('change-password-modal');
+    const form = document.getElementById('change-password-form');
+    const errEl = document.getElementById('cp-error');
+    const curInp = document.getElementById('cp-current-password');
+    if (!modal || !form) return;
+    form.reset();
+    if (errEl) {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
+    modal.classList.remove('hidden');
+    if (curInp) setTimeout(() => curInp.focus(), 40);
+  }
+
+  function closeChangePasswordModal() {
+    const modal = document.getElementById('change-password-modal');
+    const form = document.getElementById('change-password-form');
+    const errEl = document.getElementById('cp-error');
+    if (modal) modal.classList.add('hidden');
+    if (form) form.reset();
+    if (errEl) {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
+  }
+
+  function setupChangePasswordModal() {
+    const modal = document.getElementById('change-password-modal');
+    const form = document.getElementById('change-password-form');
+    const closeBtn = document.getElementById('close-change-password-modal');
+    const cancelBtn = document.getElementById('cancel-change-password-modal');
+    const errEl = document.getElementById('cp-error');
+    const submitBtn = document.getElementById('cp-submit-btn');
+    if (!modal || !form) return;
+
+    const showErr = (msg) => {
+      if (!errEl) { UI.showToast(msg, 'error'); return; }
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    };
+    const clearErr = () => {
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+    };
+
+    if (closeBtn) closeBtn.addEventListener('click', closeChangePasswordModal);
+    if (cancelBtn) cancelBtn.addEventListener('click', closeChangePasswordModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeChangePasswordModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+        closeChangePasswordModal();
+      }
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearErr();
+      const currentPassword = document.getElementById('cp-current-password')?.value || '';
+      const newPassword = document.getElementById('cp-new-password')?.value || '';
+      const confirmPassword = document.getElementById('cp-confirm-password')?.value || '';
+
+      if (!currentPassword) {
+        showErr(L('Mevcut şifrenizi girmelisiniz.', 'Please enter your current password.'));
+        return;
+      }
+      if (newPassword.length < 6) {
+        showErr(L('Yeni şifre en az 6 karakter olmalıdır.', 'New password must be at least 6 characters.'));
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        showErr(L('Yeni şifreler birbiriyle eşleşmiyor.', 'New passwords do not match.'));
+        return;
+      }
+      if (newPassword === currentPassword) {
+        showErr(L('Yeni şifre mevcut şifrenizden farklı olmalıdır.', 'New password must be different from your current password.'));
+        return;
+      }
+
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const res = await API.changePassword(currentPassword, newPassword);
+        if (res && res.user) state.user = res.user;
+        closeChangePasswordModal();
+        UI.showToast(L('Şifreniz başarıyla güncellendi. ✔', 'Your password has been updated. ✔'), 'success');
+      } catch (err) {
+        showErr(err.message || L('Şifre güncellenemedi.', 'Could not update password.'));
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    });
   }
 
   function showAppScreen(detail = {}) {

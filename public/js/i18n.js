@@ -148,7 +148,14 @@ const I18N = (() => {
   "Paylaşılan Kişiler": "Shared With",
   "🕒 Değişiklik Tarihçesi": "🕒 Change History",
   "Tarihçeyi yenile": "Refresh history",
-  "Kullanıcıya göre filtrele": "Filter by user"
+  "Kullanıcıya göre filtrele": "Filter by user",
+  "Şifre Değiştir": "Change Password",
+  "🔑 Şifre Değiştir": "🔑 Change Password",
+  "Mevcut Şifre": "Current Password",
+  "Yeni Şifre": "New Password",
+  "Yeni Şifre (Tekrar)": "Confirm New Password",
+  "Yeni şifrenizi tekrar girin": "Re-enter your new password",
+  "Şifreyi Güncelle": "Update Password"
 };
   const slots = [];
   // Yalnızca sayfadaki sabit metinler kaydedilir (kullanıcı verisi henüz çizilmemişken)

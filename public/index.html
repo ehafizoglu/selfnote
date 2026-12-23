@@ -47,7 +47,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%236366f1'><path d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/></svg>">
   
   <!-- Sistem fontlarıyla anında açılır (kurumsal proxy/dış ağ beklemesi yok) -->
-  <link rel="stylesheet" href="/css/styles.css?v=53">
+  <link rel="stylesheet" href="/css/styles.css?v=54">
 </head>
 <body>
   <noscript>
@@ -263,6 +263,10 @@
                 <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
                 <span>Yönetim Paneli</span>
               </a>
+              <button type="button" id="um-change-password" class="um-item" role="menuitem">
+                <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                <span>Şifre Değiştir</span>
+              </button>
               <button type="button" id="um-logout" class="um-item um-logout" role="menuitem">
                 <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
                 <span>Çıkış Yap</span>
@@ -694,11 +698,40 @@
     </div>
   </div>
 
+  <!-- CHANGE PASSWORD MODAL (Şifre Değiştir) -->
+  <div id="change-password-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="change-password-modal-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="change-password-modal-title">🔑 Şifre Değiştir</h3>
+        <button type="button" id="close-change-password-modal" class="btn-close" aria-label="Kapat">&times;</button>
+      </div>
+      <form id="change-password-form" class="modal-form">
+        <div class="form-group">
+          <label for="cp-current-password">Mevcut Şifre</label>
+          <input type="password" id="cp-current-password" class="form-control" placeholder="••••••••" required autocomplete="current-password">
+        </div>
+        <div class="form-group">
+          <label for="cp-new-password">Yeni Şifre</label>
+          <input type="password" id="cp-new-password" class="form-control" placeholder="En az 6 karakter" minlength="6" required autocomplete="new-password">
+        </div>
+        <div class="form-group">
+          <label for="cp-confirm-password">Yeni Şifre (Tekrar)</label>
+          <input type="password" id="cp-confirm-password" class="form-control" placeholder="Yeni şifrenizi tekrar girin" minlength="6" required autocomplete="new-password">
+        </div>
+        <div id="cp-error" class="cp-error-msg hidden" role="alert"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancel-change-password-modal">Vazgeç</button>
+          <button type="submit" class="btn btn-primary" id="cp-submit-btn">Şifreyi Güncelle</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Scripts -->
-  <script src="/js/i18n.js?v=53"></script>
-  <script src="/js/api.js?v=53"></script>
-  <script src="/js/ui.js?v=53"></script>
-  <script src="/js/pages.js?v=53"></script>
-  <script src="/js/app.js?v=53"></script>
+  <script src="/js/i18n.js?v=54"></script>
+  <script src="/js/api.js?v=54"></script>
+  <script src="/js/ui.js?v=54"></script>
+  <script src="/js/pages.js?v=54"></script>
+  <script src="/js/app.js?v=54"></script>
 </body>
 </html>

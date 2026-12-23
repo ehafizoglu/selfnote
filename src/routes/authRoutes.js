@@ -172,29 +172,69 @@ router.get('/me', authenticateToken, (req, res) => {
 // PUT /api/auth/change-password
 router.put('/change-password', authenticateToken, async (req, res) => {
   try {
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, newPassword } = req.body || {};
 
-    if (!currentPassword || !newPassword || newPassword.length < 6) {
-      return res.status(400).json({ success: false, error: 'Yeni şifre en az 6 karakter olmalıdır.' });
+    if (typeof currentPassword !== 'string' || currentPassword.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: req.t('Mevcut şifrenizi girmelisiniz.', 'Please enter your current password.')
+      });
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        error: req.t('Yeni şifre en az 6 karakter olmalıdır.', 'New password must be at least 6 characters.')
+      });
+    }
+    if (newPassword === currentPassword) {
+      return res.status(400).json({
+        success: false,
+        error: req.t('Yeni şifre mevcut şifrenizden farklı olmalıdır.', 'New password must be different from your current password.')
+      });
     }
 
-    const user = queryOne('SELECT password_hash FROM users WHERE id = ?', req.user.id);
+    const user = queryOne(
+      'SELECT id, username, display_name, password_hash FROM users WHERE id = ?',
+      req.user.id
+    );
     if (!user) {
-      return res.status(404).json({ success: false, error: 'Kullanıcı bulunamadı.' });
+      return res.status(404).json({ success: false, error: req.t('Kullanıcı bulunamadı.', 'User not found.') });
     }
 
     const isMatch = await bcrypt.compare(currentPassword, user.password_hash);
     if (!isMatch) {
-      return res.status(400).json({ success: false, error: 'Mevcut şifreniz hatalı.' });
+      return res.status(400).json({
+        success: false,
+        error: req.t('Mevcut şifreniz hatalı.', 'Current password is incorrect.')
+      });
     }
 
     const newHash = await bcrypt.hash(newPassword, 10);
-    execute('UPDATE users SET password_hash = ? WHERE id = ?', newHash, req.user.id);
+    const pwdChangedAt = Math.floor(Date.now() / 1000);
+    execute(
+      'UPDATE users SET password_hash = ?, pwd_changed_at = ? WHERE id = ?',
+      newHash,
+      pwdChangedAt,
+      req.user.id
+    );
 
-    return res.json({ success: true, message: 'Şifreniz başarıyla güncellendi.' });
+    const userData = {
+      id: user.id,
+      username: user.username,
+      display_name: user.display_name || user.username,
+      is_admin: isAdminUsername(user.username)
+    };
+    const token = generateToken(userData);
+
+    return res.json({
+      success: true,
+      message: req.t('Şifreniz başarıyla güncellendi.', 'Your password has been updated.'),
+      token,
+      user: userData
+    });
   } catch (err) {
     console.error('Change password error:', err);
-    return res.status(500).json({ success: false, error: 'Şifre güncellenemedi.' });
+    return res.status(500).json({ success: false, error: req.t('Şifre güncellenemedi.', 'Could not update password.') });
   }
 });
 
