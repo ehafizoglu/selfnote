@@ -238,4 +238,68 @@ router.put('/change-password', authenticateToken, async (req, res) => {
   }
 });
 
+// POST /api/auth/heartbeat — tracks cumulative active time & visit sessions with multi-tab dedup
+router.post('/heartbeat', authenticateToken, (req, res) => {
+  try {
+    const rawDelta = Math.max(0, Math.min(120, Math.round(Number(req.body && req.body.deltaSec) || 0)));
+    const isNewSession = Boolean(req.body && req.body.isNewSession);
+
+    const user = queryOne(
+      'SELECT id, total_active_seconds, session_count, last_heartbeat_at FROM users WHERE id = ?',
+      req.user.id
+    );
+    if (!user) {
+      return res.status(404).json({ success: false, error: req.t('Kullanıcı bulunamadı.', 'User not found.') });
+    }
+
+    const curTotal = Number(user.total_active_seconds || 0);
+    const curSessions = Number(user.session_count || 0);
+    const prevHb = Number(user.last_heartbeat_at || 0);
+
+    if (rawDelta === 0) {
+      execute("UPDATE users SET last_seen_at = datetime('now') WHERE id = ?", req.user.id);
+      return res.json({
+        success: true,
+        added_seconds: 0,
+        total_active_seconds: curTotal,
+        session_count: curSessions
+      });
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const SESSION_GAP_SEC = 300;
+    const elapsed = prevHb > 0 ? Math.max(0, nowSec - prevHb) : rawDelta;
+    const startNewSession = prevHb === 0 || elapsed >= SESSION_GAP_SEC || (isNewSession && elapsed >= 60);
+    const addedSec = startNewSession ? Math.min(rawDelta, 90) : Math.min(rawDelta, elapsed, 90);
+    const sessionInc = startNewSession && addedSec > 0 ? 1 : 0;
+
+    if (addedSec > 0) {
+      execute(
+        `UPDATE users
+         SET total_active_seconds = COALESCE(total_active_seconds, 0) + ?,
+             session_count = COALESCE(session_count, 0) + ?,
+             last_heartbeat_at = ?,
+             last_seen_at = datetime('now')
+         WHERE id = ?`,
+        addedSec,
+        sessionInc,
+        nowSec,
+        req.user.id
+      );
+    } else {
+      execute("UPDATE users SET last_seen_at = datetime('now') WHERE id = ?", req.user.id);
+    }
+
+    return res.json({
+      success: true,
+      added_seconds: addedSec,
+      total_active_seconds: curTotal + addedSec,
+      session_count: curSessions + sessionInc
+    });
+  } catch (err) {
+    console.error('Heartbeat error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to record heartbeat.' });
+  }
+});
+
 module.exports = router;

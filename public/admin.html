@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <title>SelfNote — Admin Panel</title>
-  <link rel="stylesheet" href="/css/styles.css?v=42">
-  <link rel="stylesheet" href="/css/admin.css?v=43">
+  <link rel="stylesheet" href="/css/styles.css?v=57">
+  <link rel="stylesheet" href="/css/admin.css?v=44">
 </head>
 <body class="admin-body">
   <header class="adm-header">
@@ -44,6 +44,8 @@
             <input id="adm-search" class="adm-input" type="search" placeholder="Search users..." autocomplete="off">
             <select id="adm-sort" class="adm-input">
               <option value="seen">Last seen</option>
+              <option value="time">Total time</option>
+              <option value="avg_time">Avg. time / visit</option>
               <option value="created">Registration date</option>
               <option value="pages">Page count</option>
               <option value="tasks">Task count</option>
@@ -58,12 +60,14 @@
               <tr>
                 <th>User</th>
                 <th>Last seen</th>
-                <th>Registered</th>
-                <th class="num">Logins</th>
-                <th class="num">Pages</th>
-                <th class="num">Frames</th>
-                <th class="num">Tasks</th>
-                <th class="num">Tags</th>
+                <th class="num">Total time</th>
+                <th class="num adm-hide-sm">Avg / visit</th>
+                <th class="adm-hide-sm">Registered</th>
+                <th class="num adm-hide-sm">Logins</th>
+                <th class="num adm-hide-sm">Pages</th>
+                <th class="num adm-hide-sm">Frames</th>
+                <th class="num adm-hide-sm">Tasks</th>
+                <th class="num adm-hide-sm">Tags</th>
                 <th></th>
               </tr>
             </thead>
@@ -113,6 +117,6 @@
     </div>
   </div>
 
-  <script src="/js/admin.js?v=43"></script>
+  <script src="/js/admin.js?v=44"></script>
 </body>
 </html>

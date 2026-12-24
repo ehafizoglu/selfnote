@@ -43,13 +43,30 @@
     gate.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p>` + (linkHref ? `<p><a href="${linkHref}">${esc(linkText)}</a></p>` : '');
   }
 
+  function fmtDuration(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (s <= 0) return '0 min';
+    if (s < 60) return `${s}s`;
+    if (s < 3600) {
+      const m = s / 60;
+      return `${m >= 10 ? Math.round(m) : m.toFixed(1).replace(/\.0$/, '')} min`;
+    }
+    const h = Math.floor(s / 3600);
+    const remM = Math.round((s % 3600) / 60);
+    return remM > 0 ? `${h}h ${remM}m` : `${h}h`;
+  }
+
   /* ---------- KPI ---------- */
   function renderKpis(t) {
+    const totalSec = Number(t.total_active_seconds || 0);
+    const totalSess = Number(t.total_sessions || 0);
     const items = [
       ['Online now', t.online_now, `seen in last ${overview.online_window_minutes} min`, 'live'],
       ['Total users', t.users, ''],
       ['Active last 24h', t.active_24h, ''],
       ['Active last 7d', t.active_7d, ''],
+      ['Total time in app', fmtDuration(totalSec), `${nf.format(Math.round(totalSec / 60))} min · ${nf.format(totalSess)} visits`],
+      ['Avg. time / visit', totalSess > 0 ? fmtDuration(t.avg_session_seconds) : '—', 'average stay per session'],
       ['Registered today', t.new_today, ''],
       ['Last 7d signups', t.new_7d, ''],
       ['Last 30d signups', t.new_30d, ''],
@@ -57,9 +74,10 @@
       ['Frames', t.note_frames + t.list_frames, `${nf.format(t.note_frames)} notes · ${nf.format(t.list_frames)} lists`],
       ['Tasks', t.tasks, `${nf.format(t.tasks_completed)} completed`]
     ];
-    $('adm-kpis').innerHTML = items.map(([l, v, sub, cls]) =>
-      `<div class="adm-kpi ${cls || ''}"><div class="adm-kpi-label">${esc(l)}</div><div class="adm-kpi-value">${nf.format(v)}</div>${sub ? `<div class="adm-kpi-sub">${esc(sub)}</div>` : ''}</div>`
-    ).join('');
+    $('adm-kpis').innerHTML = items.map(([l, v, sub, cls]) => {
+      const valText = typeof v === 'string' ? v : nf.format(v);
+      return `<div class="adm-kpi ${cls || ''}"><div class="adm-kpi-label">${esc(l)}</div><div class="adm-kpi-value">${esc(valText)}</div>${sub ? `<div class="adm-kpi-sub">${esc(sub)}</div>` : ''}</div>`;
+    }).join('');
   }
 
   /* ---------- Chart: daily registrations (single series, single color) ---------- */
@@ -124,6 +142,8 @@
     const ts = (s) => (toDate(s) ? toDate(s).getTime() : 0);
     const cmp = {
       seen: (a, b) => ts(b.last_seen_at) - ts(a.last_seen_at),
+      time: (a, b) => Number(b.total_active_seconds || 0) - Number(a.total_active_seconds || 0),
+      avg_time: (a, b) => Number(b.avg_session_seconds || 0) - Number(a.avg_session_seconds || 0),
       created: (a, b) => ts(b.created_at) - ts(a.created_at),
       pages: (a, b) => b.pages - a.pages,
       tasks: (a, b) => b.tasks - a.tasks,
@@ -133,18 +153,23 @@
     list = list.slice().sort(cmp);
     $('adm-count').textContent = `${list.length} / ${users.length}`;
     const tb = document.querySelector('#adm-users tbody');
-    if (!list.length) { tb.innerHTML = '<tr><td colspan="9" class="adm-empty">No users found.</td></tr>'; return; }
+    if (!list.length) { tb.innerHTML = '<tr><td colspan="11" class="adm-empty">No users found.</td></tr>'; return; }
     tb.innerHTML = list.map((u) => {
       const disp = u.display_name && u.display_name.toLowerCase() !== u.username.toLowerCase() ? `<span class="adm-disp">${esc(u.display_name)}</span>` : '';
+      const totalSec = Number(u.total_active_seconds || 0);
+      const sessCount = Number(u.session_count || 0);
+      const avgSec = Number(u.avg_session_seconds || 0);
       return `<tr>
         <td><div class="adm-user"><span class="adm-dot ${u.online ? 'on' : ''}" title="${u.online ? 'Online' : 'Offline'}"></span><span class="adm-uname">${esc(u.username)}</span>${u.is_admin ? '<span class="adm-badge">ADMIN</span>' : ''}${disp}</div></td>
         <td><span class="adm-seen ${u.online ? 'on' : ''}" title="${esc(fmtDateTime(u.last_seen_at))}">${u.online ? 'Online' : esc(ago(u.last_seen_at))}</span></td>
-        <td>${esc(fmtDate(u.created_at))}</td>
-        <td class="num">${nf.format(u.login_count)}</td>
-        <td class="num">${nf.format(u.pages)}</td>
-        <td class="num" title="${u.note_frames} notes · ${u.list_frames} lists">${nf.format(u.note_frames + u.list_frames)}</td>
-        <td class="num" title="${u.tasks_completed} completed">${nf.format(u.tasks_completed)} / ${nf.format(u.tasks)}</td>
-        <td class="num">${nf.format(u.tags)}</td>
+        <td class="num" title="${esc(`${(totalSec / 60).toFixed(1)} min total · ${nf.format(sessCount)} visits`)}">${esc(fmtDuration(totalSec))}</td>
+        <td class="num adm-hide-sm" title="${esc(`${nf.format(sessCount)} visits`)}">${sessCount > 0 ? esc(fmtDuration(avgSec)) : '—'}</td>
+        <td class="adm-hide-sm">${esc(fmtDate(u.created_at))}</td>
+        <td class="num adm-hide-sm">${nf.format(u.login_count)}</td>
+        <td class="num adm-hide-sm">${nf.format(u.pages)}</td>
+        <td class="num adm-hide-sm" title="${u.note_frames} notes · ${u.list_frames} lists">${nf.format(u.note_frames + u.list_frames)}</td>
+        <td class="num adm-hide-sm" title="${u.tasks_completed} completed">${nf.format(u.tasks_completed)} / ${nf.format(u.tasks)}</td>
+        <td class="num adm-hide-sm">${nf.format(u.tags)}</td>
         <td><div class="adm-actions"><button class="adm-btn small" data-pw="${u.id}" type="button"><span class="long">Set password</span><span class="short">Password</span></button>${u.is_admin ? '' : `<button class="adm-btn small danger-outline" data-del="${u.id}" type="button">Delete</button>`}</div></td>
       </tr>`;
     }).join('');

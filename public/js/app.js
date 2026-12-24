@@ -135,19 +135,114 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function showAuthScreen() {
+    stopHeartbeat(false);
     authScreen.classList.remove('hidden');
     appScreen.classList.add('hidden');
     loginUsernameInput.focus();
   }
 
-  // Send a periodic heartbeat from active tabs every minute to track online status
+  // Active time-in-app heartbeat tracker (excludes background tabs & >5 min idle time)
+  const HEARTBEAT_INTERVAL_MS = 30000;
+  const IDLE_LIMIT_MS = 5 * 60 * 1000;
   let heartbeatTimer = null;
+  let activeTickStartMs = null;
+  let pendingActiveMs = 0;
+  let lastInteractionMs = Date.now();
+  let lastInteractionRecordMs = 0;
+  let sessionStartedSent = false;
+  let activityListenersBound = false;
+
+  function recordInteraction() {
+    const now = Date.now();
+    if (now - lastInteractionRecordMs < 5000) return;
+    lastInteractionRecordMs = now;
+    if (activeTickStartMs !== null) {
+      const end = Math.min(now, lastInteractionMs + IDLE_LIMIT_MS);
+      if (end > activeTickStartMs) pendingActiveMs += end - activeTickStartMs;
+      activeTickStartMs = document.hidden ? null : now;
+    } else if (!document.hidden && API.getToken()) {
+      activeTickStartMs = now;
+    }
+    lastInteractionMs = now;
+  }
+
+  function collectActiveSeconds() {
+    const now = Date.now();
+    if (activeTickStartMs !== null) {
+      const end = Math.min(now, lastInteractionMs + IDLE_LIMIT_MS);
+      if (end > activeTickStartMs) pendingActiveMs += end - activeTickStartMs;
+    }
+    activeTickStartMs = (!document.hidden && API.getToken() && (now - lastInteractionMs) < IDLE_LIMIT_MS)
+      ? now
+      : null;
+    const sec = Math.floor(pendingActiveMs / 1000);
+    pendingActiveMs -= sec * 1000;
+    return sec;
+  }
+
+  function flushHeartbeat({ keepalive = false, minSec = 1 } = {}) {
+    const token = API.getToken();
+    if (!token) return;
+    const deltaSec = collectActiveSeconds();
+    if (deltaSec < minSec) return;
+    const payload = {
+      deltaSec: Math.min(deltaSec, 90),
+      isNewSession: !sessionStartedSent
+    };
+    sessionStartedSent = true;
+    fetch('/api/auth/heartbeat', {
+      method: 'POST',
+      keepalive: Boolean(keepalive),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + token
+      },
+      body: JSON.stringify(payload)
+    }).catch(() => {});
+  }
+
+  function bindActivityListeners() {
+    if (activityListenersBound) return;
+    activityListenersBound = true;
+    ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((ev) => {
+      document.addEventListener(ev, recordInteraction, { passive: true });
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        flushHeartbeat({ keepalive: true, minSec: 2 });
+        activeTickStartMs = null;
+      } else if (API.getToken()) {
+        lastInteractionMs = Date.now();
+        activeTickStartMs = Date.now();
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      flushHeartbeat({ keepalive: true, minSec: 2 });
+    });
+  }
+
   function startHeartbeat() {
+    bindActivityListeners();
+    sessionStartedSent = false;
+    lastInteractionMs = Date.now();
+    lastInteractionRecordMs = Date.now();
+    activeTickStartMs = document.hidden ? null : Date.now();
     if (heartbeatTimer) return;
     heartbeatTimer = setInterval(() => {
       if (document.hidden || !API.getToken()) return;
-      API.getMe().catch(() => {});
-    }, 60000);
+      flushHeartbeat({ minSec: 5 });
+    }, HEARTBEAT_INTERVAL_MS);
+  }
+
+  function stopHeartbeat(flushFirst = false) {
+    if (flushFirst) flushHeartbeat({ keepalive: true, minSec: 2 });
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    activeTickStartMs = null;
+    pendingActiveMs = 0;
+    sessionStartedSent = false;
   }
 
   // Account menu: opens on hover on desktop and on click/tap on touch devices
@@ -451,6 +546,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Logout
     logoutBtn.addEventListener('click', () => {
+      stopHeartbeat(true);
       API.clearSession();
       state.user = null;
       window.dispatchEvent(new CustomEvent('auth:logout'));

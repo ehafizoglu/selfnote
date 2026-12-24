@@ -34,8 +34,14 @@ router.get('/overview', (req, res) => {
       note_frames: one(`SELECT COUNT(*) AS n FROM blocks WHERE type = 'note'`),
       list_frames: one(`SELECT COUNT(*) AS n FROM blocks WHERE type = 'list'`),
       tasks: one('SELECT COUNT(*) AS n FROM tasks'),
-      tasks_completed: one('SELECT COUNT(*) AS n FROM tasks WHERE is_completed = 1')
+      tasks_completed: one('SELECT COUNT(*) AS n FROM tasks WHERE is_completed = 1'),
+      total_active_seconds: one('SELECT COALESCE(SUM(total_active_seconds), 0) AS n FROM users'),
+      total_sessions: one('SELECT COALESCE(SUM(session_count), 0) AS n FROM users'),
+      tracked_users: one('SELECT COUNT(*) AS n FROM users WHERE COALESCE(total_active_seconds, 0) > 0')
     };
+    totals.avg_session_seconds = totals.total_sessions > 0
+      ? Math.round(totals.total_active_seconds / totals.total_sessions)
+      : 0;
 
     const rows = queryAll(
       `SELECT date(created_at, ?) AS d, COUNT(*) AS n
@@ -64,6 +70,8 @@ router.get('/users', (req, res) => {
     const rows = queryAll(
       `SELECT u.id, u.username, u.display_name, u.created_at, u.last_login_at, u.last_seen_at,
               COALESCE(u.login_count, 0) AS login_count,
+              COALESCE(u.total_active_seconds, 0) AS total_active_seconds,
+              COALESCE(u.session_count, 0) AS session_count,
               (u.last_seen_at >= datetime('now', '-${ONLINE_MINUTES} minutes')) AS online,
               (SELECT COUNT(*) FROM pages p WHERE p.user_id = u.id) AS pages,
               (SELECT COUNT(*) FROM blocks b WHERE b.user_id = u.id AND b.type = 'note') AS note_frames,
@@ -74,11 +82,18 @@ router.get('/users', (req, res) => {
          FROM users u
         ORDER BY (u.last_seen_at IS NULL), u.last_seen_at DESC, u.id DESC`
     );
-    const users = rows.map((r) => ({
-      ...r,
-      online: Boolean(r.online),
-      is_admin: isAdminUsername(r.username)
-    }));
+    const users = rows.map((r) => {
+      const totalActive = Number(r.total_active_seconds || 0);
+      const sessCount = Number(r.session_count || 0);
+      return {
+        ...r,
+        total_active_seconds: totalActive,
+        session_count: sessCount,
+        avg_session_seconds: sessCount > 0 ? Math.round(totalActive / sessCount) : 0,
+        online: Boolean(r.online),
+        is_admin: isAdminUsername(r.username)
+      };
+    });
     return res.json({ success: true, users });
   } catch (err) {
     console.error('Admin users error:', err);

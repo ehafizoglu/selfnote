@@ -311,6 +311,18 @@ try {
     db.exec(`ALTER TABLE users ADD COLUMN pwd_changed_at INTEGER DEFAULT 0`);
     console.log('[DB] Migration: added users.pwd_changed_at column.');
   }
+  if (!userInfo.some(col => col.name === 'total_active_seconds')) {
+    db.exec(`ALTER TABLE users ADD COLUMN total_active_seconds INTEGER DEFAULT 0`);
+    console.log('[DB] Migration: added users.total_active_seconds column.');
+  }
+  if (!userInfo.some(col => col.name === 'session_count')) {
+    db.exec(`ALTER TABLE users ADD COLUMN session_count INTEGER DEFAULT 0`);
+    console.log('[DB] Migration: added users.session_count column.');
+  }
+  if (!userInfo.some(col => col.name === 'last_heartbeat_at')) {
+    db.exec(`ALTER TABLE users ADD COLUMN last_heartbeat_at INTEGER DEFAULT 0`);
+    console.log('[DB] Migration: added users.last_heartbeat_at column.');
+  }
 } catch (err) {
   console.error('[DB] Migration error:', err.message);
 }

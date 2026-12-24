@@ -105,12 +105,8 @@
   .adm-tools { width: 100%; }
   .adm-tools .adm-input { flex: 1 1 0; }
   .adm-row { flex-wrap: wrap; }
-  /* Simplify table on mobile: hide Registered, Logins, Frames, Tasks, and Tags columns */
-  #adm-users th:nth-child(3), #adm-users td:nth-child(3),
-  #adm-users th:nth-child(4), #adm-users td:nth-child(4),
-  #adm-users th:nth-child(6), #adm-users td:nth-child(6),
-  #adm-users th:nth-child(7), #adm-users td:nth-child(7),
-  #adm-users th:nth-child(8), #adm-users td:nth-child(8),
+  /* Simplify table on mobile: keep User, Last seen, Total time, and actions */
+  .adm-hide-sm,
   #adm-users .adm-disp { display: none; }
   .adm-table th, .adm-table td { padding: 9px 4px; }
   .adm-table { font-size: 0.82rem; }
